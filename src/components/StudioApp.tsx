@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import {
   AspectRatio,
+  EngineMode,
   FpsOption,
   ResolutionOption,
   SavedDraft,
@@ -28,10 +29,14 @@ import {
 import { buildDefaultPropValues, parseCompositionBlocks } from "@/lib/parser";
 import { COMPOSITION_TEMPLATES } from "@/lib/templates";
 import {
+  compile3DComposition,
   compileUserComposition,
+  createThreeStage,
+  EXTRA_MODE_PRESETS,
   getCanvasDimensions,
   PERMANENT_WATERMARK_TEXT,
   renderFrameToCanvas,
+  ThreeStageRuntime,
 } from "@/lib/canvasRenderer";
 import {
   generateAutoSoundEvents,
@@ -59,6 +64,8 @@ export default function StudioApp() {
   const [fps, setFps] = useState<FpsOption>(30);
   const [useConfigFromCode, setUseConfigFromCode] = useState<boolean>(true);
   const [showSafeZone, setShowSafeZone] = useState<boolean>(true);
+  const [engineMode, setEngineMode] = useState<EngineMode>("2d");
+  const [previewDuration, setPreviewDuration] = useState<number>(30);
 
   // Voice state (wajib sebelum render)
   const [voiceFile, setVoiceFile] = useState<File | null>(null);
@@ -94,12 +101,19 @@ export default function StudioApp() {
   const lastTickRef = useRef<number | null>(null);
   const triggeredEventsRef = useRef<Set<number>>(new Set());
   const abortRenderRef = useRef<boolean>(false);
+  const threeStageRef = useRef<ThreeStageRuntime | null>(null);
 
   // Parse blocks from JS code
   const parsed = useMemo(() => parseCompositionBlocks(code), [code]);
 
-  // Compile JS function
+  // Compile JS function (2D & 3D)
   const compiled = useMemo(() => compileUserComposition(code), [code]);
+  const compiled3d = useMemo(() => compile3DComposition(code), [code]);
+
+  const allTemplates = useMemo(
+    () => [...COMPOSITION_TEMPLATES, ...EXTRA_MODE_PRESETS],
+    []
+  );
 
   // Sync default prop values when schema changes
   useEffect(() => {
@@ -134,6 +148,9 @@ export default function StudioApp() {
     if (typeof cfg.volEfek === "number") {
       setEffectVolume(Math.max(0, Math.min(2, cfg.volEfek)));
     }
+    if (cfg.mode === "2d" || cfg.mode === "3d") {
+      setEngineMode(cfg.mode);
+    }
   }, [parsed.configBlock, useConfigFromCode]);
 
   // Load saved drafts & autosave from localStorage
@@ -162,8 +179,8 @@ export default function StudioApp() {
     }
   }, [code, ratio]);
 
-  // Effective duration follows uploaded voice duration (fallback 6s for silent preview only)
-  const effectiveDuration = voiceDuration > 0 ? voiceDuration : 6;
+  // Effective duration follows uploaded voice duration (configurable previewDuration when silent)
+  const effectiveDuration = voiceDuration > 0 ? voiceDuration : previewDuration;
   const autoSoundEvents = useMemo(
     () => generateAutoSoundEvents(code, effectiveDuration, parsed.captions),
     [code, effectiveDuration, parsed.captions]
@@ -177,6 +194,25 @@ export default function StudioApp() {
     [ratio, resolution]
   );
 
+  useEffect(() => {
+    if (engineMode !== "3d") {
+      if (threeStageRef.current) {
+        threeStageRef.current.dispose();
+        threeStageRef.current = null;
+      }
+      return;
+    }
+    if (!threeStageRef.current) {
+      threeStageRef.current = createThreeStage(dimensions.width, dimensions.height);
+    }
+    return () => {
+      if (threeStageRef.current) {
+        threeStageRef.current.dispose();
+        threeStageRef.current = null;
+      }
+    };
+  }, [engineMode, dimensions.width, dimensions.height]);
+
   // Draw single frame to preview canvas
   const drawPreview = useCallback(
     (timeSec: number, hideGuides = false) => {
@@ -189,9 +225,13 @@ export default function StudioApp() {
       const ctx = canvas.getContext("2d");
       if (!ctx) return;
 
+      const activeError = engineMode === "3d" ? compiled3d.error : compiled.error;
       renderFrameToCanvas({
         ctx,
         fn: compiled.fn,
+        fn3d: compiled3d.fn,
+        threeStage: threeStageRef.current,
+        mode: engineMode,
         t: timeSec,
         W: dimensions.width,
         H: dimensions.height,
@@ -200,12 +240,14 @@ export default function StudioApp() {
         captions: parsed.captions,
         ratio,
         showSafeZone: hideGuides ? false : showSafeZone,
-        runtimeError: compiled.error,
+        runtimeError: activeError,
       });
     },
     [
       dimensions,
       compiled,
+      compiled3d,
+      engineMode,
       effectiveDuration,
       propValues,
       parsed.captions,
@@ -317,7 +359,7 @@ export default function StudioApp() {
     voiceUrl,
     voiceVolume,
     effectVolume,
-    activeTimelineEvents,
+    parsed.timelineEvents,
     effectiveDuration,
   ]);
 
@@ -345,7 +387,8 @@ export default function StudioApp() {
       return;
     }
 
-    if (compiled.error || !compiled.fn) {
+    const hasSyntaxError = engineMode === "3d" ? Boolean(compiled3d.error || !compiled3d.fn) : Boolean(compiled.error || !compiled.fn);
+    if (hasSyntaxError) {
       setActiveTab("code");
       setStatusNotice("Perbaiki error sintaks JavaScript terlebih dahulu.");
       return;
@@ -450,6 +493,9 @@ export default function StudioApp() {
         renderFrameToCanvas({
           ctx: rCtx,
           fn: compiled.fn,
+          fn3d: compiled3d.fn,
+          threeStage: threeStageRef.current,
+          mode: engineMode,
           t: elapsed,
           W: dimensions.width,
           H: dimensions.height,
@@ -769,23 +815,42 @@ export default function StudioApp() {
                   </p>
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex items-center rounded-lg border border-white/[0.08] bg-[#1E2025] p-0.5">
+                    {(["2d", "3d"] as EngineMode[]).map((m) => (
+                      <button
+                        key={m}
+                        type="button"
+                        onClick={() => setEngineMode(m)}
+                        className={`rounded-md px-2.5 py-1 font-mono text-xs uppercase transition-colors ${
+                          engineMode === m
+                            ? "bg-[#3B82F6] text-white"
+                            : "text-[#9CA3AF] hover:text-[#F3F4F6]"
+                        }`}
+                      >
+                        {m}
+                      </button>
+                    ))}
+                  </div>
+
                   <select
                     aria-label="Pilih template JavaScript"
                     onChange={(e) => {
-                      const found = COMPOSITION_TEMPLATES.find(
+                      const found = allTemplates.find(
                         (tpl) => tpl.id === e.target.value
                       );
                       if (found) {
                         setCode(found.code);
+                        if (found.mode) setEngineMode(found.mode);
                         setCurrentTime(0);
+                        setStatusNotice(`Template "${found.name}" dimuat (${found.mode.toUpperCase()}).`);
                       }
                     }}
                     className="h-9 rounded-lg border border-white/[0.08] bg-[#1E2025] px-3 text-xs text-[#F3F4F6] focus:border-[#3B82F6] focus:outline-none"
                   >
-                    {COMPOSITION_TEMPLATES.map((tpl) => (
+                    {allTemplates.map((tpl) => (
                       <option key={tpl.id} value={tpl.id}>
-                        Template: {tpl.name}
+                        {tpl.category}: {tpl.name}
                       </option>
                     ))}
                   </select>
@@ -1043,7 +1108,7 @@ export default function StudioApp() {
                   ))}
                 </div>
 
-                <div className="grid max-h-72 grid-cols-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2">
+                <div className="max-h-72 overflow-y-auto pr-1 grid grid-cols-1 gap-2 sm:grid-cols-2">
                   {SOUND_CATALOG.filter(
                     (item) => selectedFxCategory === "Semua" || item.category === selectedFxCategory
                   ).map((fx) => (
@@ -1136,17 +1201,38 @@ export default function StudioApp() {
                 </div>
 
                 <div className="rounded-xl border border-white/[0.08] bg-[#1E2025] p-3.5">
-                  <span className="text-xs text-[#9CA3AF]">Estimasi Frame</span>
-                  <p className="mt-2 font-mono text-sm font-medium tabular-nums text-[#F3F4F6]">
-                    {totalFrames} frame
-                  </p>
+                  <span className="text-xs text-[#9CA3AF]">Durasi Preview (Tanpa Voice)</span>
+                  <select
+                    value={previewDuration}
+                    disabled={isRendering || voiceDuration > 0}
+                    onChange={(e) => setPreviewDuration(Number(e.target.value))}
+                    className="mt-1.5 h-9 w-full rounded-lg border border-white/[0.08] bg-[#17181B] px-2.5 font-mono text-xs text-[#F3F4F6]"
+                  >
+                    <option value={6}>6 detik</option>
+                    <option value={15}>15 detik</option>
+                    <option value={30}>30 detik</option>
+                    <option value={60}>60 detik</option>
+                  </select>
                 </div>
               </div>
+
+              {engineMode === "3d" && (
+                <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 p-3.5 text-xs text-amber-200">
+                  <p className="font-medium text-amber-100">
+                    Peringatan Render Mode 3D (WebGL / Three.js)
+                  </p>
+                  <p className="mt-1 leading-relaxed text-amber-200/90">
+                    Mode 3D memakai GPU/WebGL di perangkat kamu dan bisa terasa berat pada resolusi
+                    1080p atau 60 FPS di HP. Disarankan memakai 720p / 30 FPS jika perangkat mulai
+                    hangat atau frame melambat.
+                  </p>
+                </div>
+              )}
 
               {/* Mandatory Pre-Render Checklist */}
               <div className="rounded-xl border border-white/[0.08] bg-[#1E2025] p-4 text-xs">
                 <p className="mb-2 font-medium text-[#F3F4F6]">
-                  Peringatan Sebelum Mulai Render
+                  Peringatan Sebelum Mulai Render ({totalFrames} frame)
                 </p>
                 <ul className="space-y-1.5 text-[#9CA3AF]">
                   <li>
