@@ -88,6 +88,523 @@ export const STUDIO_2D_HELPERS: Studio2DHelpers = {
   },
 };
 
+export type CharacterAction = "idle" | "walk" | "run" | "wave" | "talk" | "jump";
+
+export interface CharacterRig {
+  group: THREE.Group;
+  setPose: (opts: {
+    t: number;
+    action?: CharacterAction;
+    x?: number;
+    y?: number;
+    z?: number;
+    rotY?: number;
+    scale?: number;
+  }) => void;
+}
+
+export interface Studio3DHelpers {
+  setBg: (
+    scene: THREE.Scene,
+    opts:
+      | string
+      | {
+          type?: "solid" | "gradient" | "grid" | "sky" | "sunset";
+          top?: string;
+          bottom?: string;
+          bg?: string;
+          line?: string;
+          accent?: string;
+        }
+  ) => void;
+  tex: (
+    pattern: "grid" | "wood" | "stone" | "grass" | "paper" | "dots" | "stripes",
+    opts?: {
+      fg?: string;
+      bg?: string;
+      accent?: string;
+      repeatX?: number;
+      repeatY?: number;
+    }
+  ) => THREE.CanvasTexture | null;
+  mat: (opts: {
+    color?: string;
+    pattern?: "grid" | "wood" | "stone" | "grass" | "paper" | "dots" | "stripes";
+    fg?: string;
+    bg?: string;
+    accent?: string;
+    repeatX?: number;
+    repeatY?: number;
+    roughness?: number;
+    metalness?: number;
+    emissive?: string;
+    emissiveIntensity?: number;
+  }) => THREE.MeshStandardMaterial;
+  createCharacter: (opts?: {
+    shirtColor?: string;
+    pantsColor?: string;
+    skinColor?: string;
+    hairColor?: string;
+    accentColor?: string;
+  }) => CharacterRig;
+  addTree: (x?: number, y?: number, z?: number, scale?: number, canopyColor?: string) => THREE.Group;
+  addPhoneMockup: (x?: number, y?: number, z?: number, accentColor?: string, label?: string) => THREE.Group;
+}
+
+const textureCache = new Map<string, THREE.CanvasTexture>();
+const bgTextureCache = new Map<string, THREE.CanvasTexture>();
+
+function getCachedPatternTexture(
+  pattern: "grid" | "wood" | "stone" | "grass" | "paper" | "dots" | "stripes",
+  fg: string,
+  bg: string,
+  accent: string,
+  repeatX: number,
+  repeatY: number
+): THREE.CanvasTexture | null {
+  if (typeof document === "undefined") return null;
+  const key = `${pattern}|${fg}|${bg}|${accent}|${repeatX}|${repeatY}`;
+  const existing = textureCache.get(key);
+  if (existing) return existing;
+
+  const canvas = document.createElement("canvas");
+  canvas.width = 256;
+  canvas.height = 256;
+  const g = canvas.getContext("2d");
+  if (!g) return null;
+
+  g.fillStyle = bg;
+  g.fillRect(0, 0, 256, 256);
+
+  if (pattern === "grid") {
+    g.strokeStyle = fg;
+    g.lineWidth = 2;
+    for (let i = 0; i <= 256; i += 32) {
+      g.beginPath();
+      g.moveTo(i, 0);
+      g.lineTo(i, 256);
+      g.stroke();
+      g.beginPath();
+      g.moveTo(0, i);
+      g.lineTo(256, i);
+      g.stroke();
+    }
+    g.fillStyle = accent;
+    for (let x = 32; x < 256; x += 64) {
+      for (let y = 32; y < 256; y += 64) {
+        g.fillRect(x - 2.5, y - 2.5, 5, 5);
+      }
+    }
+  } else if (pattern === "wood") {
+    for (let y = 0; y < 256; y += 16) {
+      g.fillStyle = (y / 16) % 2 === 0 ? fg : accent;
+      g.fillRect(0, y, 256, 2);
+      g.strokeStyle = fg;
+      g.lineWidth = 1;
+      g.beginPath();
+      g.moveTo(0, y + 8);
+      g.bezierCurveTo(85, y + 4, 170, y + 12, 256, y + 8);
+      g.stroke();
+    }
+  } else if (pattern === "stone") {
+    g.strokeStyle = fg;
+    g.lineWidth = 2;
+    const rows = 4;
+    const rowH = 256 / rows;
+    for (let r = 0; r < rows; r++) {
+      const y = r * rowH;
+      g.beginPath();
+      g.moveTo(0, y);
+      g.lineTo(256, y);
+      g.stroke();
+      const offset = (r % 2) * 32;
+      for (let x = offset; x <= 256; x += 64) {
+        g.beginPath();
+        g.moveTo(x, y);
+        g.lineTo(x, y + rowH);
+        g.stroke();
+      }
+    }
+    g.fillStyle = accent;
+    g.fillRect(12, 12, 18, 8);
+    g.fillRect(148, 84, 22, 8);
+  } else if (pattern === "grass") {
+    g.fillStyle = fg;
+    for (let x = 8; x < 256; x += 16) {
+      for (let y = 12; y < 256; y += 20) {
+        g.fillRect(x, y, 2, 8);
+        g.fillRect(x + 4, y + 2, 2, 6);
+      }
+    }
+    g.fillStyle = accent;
+    for (let i = 20; i < 240; i += 52) {
+      g.beginPath();
+      g.arc(i, ((i * 37) % 220) + 18, 3, 0, Math.PI * 2);
+      g.fill();
+    }
+  } else if (pattern === "paper") {
+    g.fillStyle = fg;
+    for (let i = 0; i < 420; i++) {
+      const px = (i * 73) % 256;
+      const py = (i * 137) % 256;
+      g.fillRect(px, py, 2, 2);
+    }
+    g.strokeStyle = accent;
+    g.lineWidth = 2;
+    g.strokeRect(8, 8, 240, 240);
+  } else if (pattern === "dots") {
+    g.fillStyle = fg;
+    for (let x = 16; x < 256; x += 24) {
+      for (let y = 16; y < 256; y += 24) {
+        g.beginPath();
+        g.arc(x, y, 3, 0, Math.PI * 2);
+        g.fill();
+      }
+    }
+    g.fillStyle = accent;
+    g.beginPath();
+    g.arc(128, 128, 6, 0, Math.PI * 2);
+    g.fill();
+  } else {
+    g.strokeStyle = fg;
+    g.lineWidth = 3;
+    for (let y = 8; y < 256; y += 16) {
+      g.beginPath();
+      g.moveTo(0, y);
+      g.lineTo(256, y);
+      g.stroke();
+    }
+    g.fillStyle = accent;
+    g.fillRect(0, 120, 256, 4);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(Math.max(1, repeatX), Math.max(1, repeatY));
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  textureCache.set(key, tex);
+  return tex;
+}
+
+function getCachedBgTexture(opts: {
+  type?: "solid" | "gradient" | "grid" | "sky" | "sunset";
+  top?: string;
+  bottom?: string;
+  bg?: string;
+  line?: string;
+  accent?: string;
+}): THREE.CanvasTexture | null {
+  if (typeof document === "undefined") return null;
+  const type = opts.type || "gradient";
+  const top = opts.top || "#0F172A";
+  const bottom = opts.bottom || "#1E3A8A";
+  const bg = opts.bg || "#0F172A";
+  const line = opts.line || "rgba(147,197,253,0.16)";
+  const accent = opts.accent || "#3B82F6";
+
+  const key = `${type}|${top}|${bottom}|${bg}|${line}|${accent}`;
+  const existing = bgTextureCache.get(key);
+  if (existing) return existing;
+
+  const canvas = document.createElement("canvas");
+  canvas.width = 512;
+  canvas.height = 512;
+  const g = canvas.getContext("2d");
+  if (!g) return null;
+
+  if (type === "sky") {
+    const grad = g.createLinearGradient(0, 0, 0, 512);
+    grad.addColorStop(0, top || "#1D4ED8");
+    grad.addColorStop(0.65, "#60A5FA");
+    grad.addColorStop(1, bottom || "#DBEAFE");
+    g.fillStyle = grad;
+    g.fillRect(0, 0, 512, 512);
+    g.fillStyle = "rgba(255,255,255,0.25)";
+    [
+      [110, 115, 48],
+      [290, 80, 38],
+      [410, 155, 44],
+    ].forEach(([cx, cy, r]) => {
+      g.beginPath();
+      g.arc(cx, cy, r, 0, Math.PI * 2);
+      g.arc(cx + r * 0.7, cy + 4, r * 0.75, 0, Math.PI * 2);
+      g.arc(cx - r * 0.7, cy + 5, r * 0.7, 0, Math.PI * 2);
+      g.fill();
+    });
+  } else if (type === "sunset") {
+    const grad = g.createLinearGradient(0, 0, 0, 512);
+    grad.addColorStop(0, top || "#1E1B4B");
+    grad.addColorStop(0.55, "#2563EB");
+    grad.addColorStop(1, bottom || "#93C5FD");
+    g.fillStyle = grad;
+    g.fillRect(0, 0, 512, 512);
+    g.fillStyle = "rgba(219, 234, 254, 0.22)";
+    g.beginPath();
+    g.arc(256, 260, 115, 0, Math.PI * 2);
+    g.fill();
+  } else if (type === "grid") {
+    g.fillStyle = bg;
+    g.fillRect(0, 0, 512, 512);
+    g.strokeStyle = line;
+    g.lineWidth = 2;
+    for (let x = 0; x <= 512; x += 32) {
+      g.beginPath();
+      g.moveTo(x, 0);
+      g.lineTo(x, 512);
+      g.stroke();
+    }
+    for (let y = 0; y <= 512; y += 32) {
+      g.beginPath();
+      g.moveTo(0, y);
+      g.lineTo(512, y);
+      g.stroke();
+    }
+    g.fillStyle = accent;
+    g.globalAlpha = 0.14;
+    g.beginPath();
+    g.arc(256, 220, 170, 0, Math.PI * 2);
+    g.fill();
+    g.globalAlpha = 1;
+  } else {
+    const grad = g.createLinearGradient(0, 0, 0, 512);
+    grad.addColorStop(0, top);
+    grad.addColorStop(1, bottom);
+    g.fillStyle = grad;
+    g.fillRect(0, 0, 512, 512);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  bgTextureCache.set(key, tex);
+  return tex;
+}
+
+export const STUDIO_3D_HELPERS: Studio3DHelpers = {
+  setBg: (scene, opts) => {
+    if (typeof opts === "string") {
+      scene.background = new THREE.Color(opts);
+      return;
+    }
+    if (!opts || opts.type === "solid") {
+      scene.background = new THREE.Color(opts?.bg || opts?.top || "#111214");
+      return;
+    }
+    const bgTex = getCachedBgTexture(opts);
+    if (bgTex) {
+      scene.background = bgTex;
+    } else {
+      scene.background = new THREE.Color(opts.bg || opts.top || "#111214");
+    }
+  },
+  tex: (pattern, opts = {}) =>
+    getCachedPatternTexture(
+      pattern,
+      opts.fg || "rgba(255,255,255,0.22)",
+      opts.bg || "#1E293B",
+      opts.accent || "#3B82F6",
+      opts.repeatX ?? 2,
+      opts.repeatY ?? 2
+    ),
+  mat: (opts = {}) => {
+    const map = opts.pattern
+      ? getCachedPatternTexture(
+          opts.pattern,
+          opts.fg || "rgba(255,255,255,0.22)",
+          opts.bg || opts.color || "#1E293B",
+          opts.accent || "#3B82F6",
+          opts.repeatX ?? 2,
+          opts.repeatY ?? 2
+        )
+      : null;
+
+    return new THREE.MeshStandardMaterial({
+      color: map ? "#FFFFFF" : opts.color || "#3B82F6",
+      map: map || undefined,
+      roughness: opts.roughness ?? 0.32,
+      metalness: opts.metalness ?? 0.35,
+      emissive: opts.emissive ? new THREE.Color(opts.emissive) : undefined,
+      emissiveIntensity: opts.emissiveIntensity ?? 0.25,
+    });
+  },
+  createCharacter: (opts = {}) => {
+    const shirtColor = opts.shirtColor || "#3B82F6";
+    const pantsColor = opts.pantsColor || "#1E293B";
+    const skinColor = opts.skinColor || "#FDBA74";
+    const hairColor = opts.hairColor || "#0F172A";
+    const accentColor = opts.accentColor || "#93C5FD";
+
+    const group = new THREE.Group();
+
+    const torso = new THREE.Mesh(
+      new THREE.BoxGeometry(0.56, 0.72, 0.32),
+      new THREE.MeshStandardMaterial({ color: shirtColor, roughness: 0.35, metalness: 0.15 })
+    );
+    torso.position.set(0, 0.88, 0);
+    group.add(torso);
+
+    const head = new THREE.Mesh(
+      new THREE.BoxGeometry(0.46, 0.46, 0.46),
+      new THREE.MeshStandardMaterial({ color: skinColor, roughness: 0.45, metalness: 0.05 })
+    );
+    head.position.set(0, 1.52, 0);
+    group.add(head);
+
+    const hair = new THREE.Mesh(
+      new THREE.BoxGeometry(0.5, 0.16, 0.5),
+      new THREE.MeshStandardMaterial({ color: hairColor, roughness: 0.5, metalness: 0.1 })
+    );
+    hair.position.set(0, 1.76, 0.01);
+    group.add(hair);
+
+    const eyeMat = new THREE.MeshBasicMaterial({ color: "#0F172A" });
+    const leftEye = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.07, 0.04), eyeMat);
+    leftEye.position.set(-0.11, 1.54, 0.23);
+    const rightEye = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.07, 0.04), eyeMat);
+    rightEye.position.set(0.11, 1.54, 0.23);
+    group.add(leftEye, rightEye);
+
+    const badgeMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(0.18, 0.12, 0.04),
+      new THREE.MeshBasicMaterial({ color: accentColor })
+    );
+    badgeMesh.position.set(0, 0.96, 0.17);
+    group.add(badgeMesh);
+
+    const leftArm = new THREE.Mesh(
+      new THREE.BoxGeometry(0.18, 0.62, 0.18),
+      new THREE.MeshStandardMaterial({ color: shirtColor, roughness: 0.35 })
+    );
+    leftArm.position.set(-0.4, 0.92, 0);
+
+    const rightArm = new THREE.Mesh(
+      new THREE.BoxGeometry(0.18, 0.62, 0.18),
+      new THREE.MeshStandardMaterial({ color: shirtColor, roughness: 0.35 })
+    );
+    rightArm.position.set(0.4, 0.92, 0);
+
+    const leftLeg = new THREE.Mesh(
+      new THREE.BoxGeometry(0.2, 0.54, 0.22),
+      new THREE.MeshStandardMaterial({ color: pantsColor, roughness: 0.45 })
+    );
+    leftLeg.position.set(-0.15, 0.27, 0);
+
+    const rightLeg = new THREE.Mesh(
+      new THREE.BoxGeometry(0.2, 0.54, 0.22),
+      new THREE.MeshStandardMaterial({ color: pantsColor, roughness: 0.45 })
+    );
+    rightLeg.position.set(0.15, 0.27, 0);
+
+    group.add(leftArm, rightArm, leftLeg, rightLeg);
+
+    return {
+      group,
+      setPose: ({ t: curT, action = "idle", x = 0, y = 0, z = 0, rotY = 0, scale = 1 }) => {
+        group.position.set(x, y, z);
+        group.rotation.set(0, rotY, 0);
+        group.scale.set(scale, scale, scale);
+
+        leftArm.rotation.set(0, 0, 0);
+        rightArm.rotation.set(0, 0, 0);
+        leftLeg.rotation.set(0, 0, 0);
+        rightLeg.rotation.set(0, 0, 0);
+        head.rotation.set(0, 0, 0);
+        torso.position.y = 0.88;
+
+        if (action === "walk" || action === "run") {
+          const speed = action === "run" ? 13 : 8.5;
+          const swing = Math.sin(curT * speed) * (action === "run" ? 0.85 : 0.55);
+          const bob = Math.abs(Math.cos(curT * speed)) * (action === "run" ? 0.14 : 0.08);
+          torso.position.y = 0.88 + bob;
+          leftLeg.rotation.x = swing;
+          rightLeg.rotation.x = -swing;
+          leftArm.rotation.x = -swing * 0.8;
+          rightArm.rotation.x = swing * 0.8;
+        } else if (action === "wave") {
+          rightArm.rotation.z = -2.35 + Math.sin(curT * 10) * 0.35;
+          leftArm.rotation.z = 0.15;
+          head.rotation.z = Math.sin(curT * 4) * 0.08;
+        } else if (action === "talk") {
+          rightArm.rotation.x = -0.65 + Math.sin(curT * 6.5) * 0.35;
+          leftArm.rotation.x = -0.35 + Math.cos(curT * 5.5) * 0.25;
+          head.rotation.y = Math.sin(curT * 3.2) * 0.18;
+        } else if (action === "jump") {
+          const hop = Math.abs(Math.sin(curT * 5.2)) * 0.45;
+          group.position.y = y + hop;
+          leftArm.rotation.z = 0.7;
+          rightArm.rotation.z = -0.7;
+          leftLeg.rotation.x = -0.35;
+          rightLeg.rotation.x = 0.35;
+        } else {
+          torso.position.y = 0.88 + Math.sin(curT * 2.5) * 0.03;
+          leftArm.rotation.z = 0.08 + Math.sin(curT * 2.2) * 0.04;
+          rightArm.rotation.z = -0.08 - Math.sin(curT * 2.2) * 0.04;
+        }
+      },
+    };
+  },
+  addTree: (x = 0, y = 0, z = 0, scale = 1, canopyColor = "#2563EB") => {
+    const tree = new THREE.Group();
+    tree.position.set(x, y, z);
+    tree.scale.set(scale, scale, scale);
+
+    const trunk = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.12, 0.16, 0.7, 10),
+      new THREE.MeshStandardMaterial({ color: "#475569", roughness: 0.6 })
+    );
+    trunk.position.y = 0.35;
+    tree.add(trunk);
+
+    const crown = new THREE.Mesh(
+      new THREE.DodecahedronGeometry(0.55, 0),
+      new THREE.MeshStandardMaterial({ color: canopyColor, roughness: 0.35, metalness: 0.2 })
+    );
+    crown.position.y = 0.95;
+    tree.add(crown);
+    return tree;
+  },
+  addPhoneMockup: (x = 0, y = 0, z = 0, accentColor = "#3B82F6", label = "C2V") => {
+    const phone = new THREE.Group();
+    phone.position.set(x, y, z);
+
+    const body = new THREE.Mesh(
+      new THREE.BoxGeometry(0.75, 1.42, 0.09),
+      new THREE.MeshStandardMaterial({ color: "#0F172A", roughness: 0.25, metalness: 0.65 })
+    );
+    phone.add(body);
+
+    const screen = new THREE.Mesh(
+      new THREE.BoxGeometry(0.65, 1.26, 0.1),
+      new THREE.MeshStandardMaterial({
+        color: accentColor,
+        roughness: 0.2,
+        metalness: 0.2,
+      })
+    );
+    screen.position.z = 0.008;
+    phone.add(screen);
+
+    const bar = new THREE.Mesh(
+      new THREE.BoxGeometry(0.42, 0.12, 0.11),
+      new THREE.MeshBasicMaterial({ color: "#F8FAFC" })
+    );
+    bar.position.set(0, 0.22, 0.012);
+    phone.add(bar);
+
+    const subBar = new THREE.Mesh(
+      new THREE.BoxGeometry(0.3, 0.07, 0.11),
+      new THREE.MeshBasicMaterial({ color: "#DBEAFE" })
+    );
+    subBar.position.set(0, -0.02, 0.012);
+    phone.add(subBar);
+
+    void label;
+    return phone;
+  },
+};
+
 export type CompiledFrameFn = (
   ctx: CanvasRenderingContext2D,
   t: number,
@@ -109,6 +626,7 @@ export type Compiled3DFn = (params: {
   D: number;
   P: Record<string, string | number | boolean>;
   U: Studio2DHelpers;
+  U3: Studio3DHelpers;
 }) => void;
 
 export function compileUserComposition(code: string): {
@@ -143,6 +661,7 @@ export function compile3DComposition(code: string): {
       D: number;
       P: Record<string, string | number | boolean>;
       U: Studio2DHelpers;
+      U3: Studio3DHelpers;
     }) => void;
     return { fn, error: null };
   } catch (err) {
@@ -183,14 +702,14 @@ export function createThreeStage(width: number, height: number): ThreeStageRunti
     camera.position.set(0, 1.4, 5.5);
     camera.lookAt(0, 0, 0);
 
-    const ambient = new THREE.AmbientLight("#dbeafe", 0.85);
+    const ambient = new THREE.AmbientLight("#dbeafe", 0.95);
     scene.add(ambient);
 
-    const keyLight = new THREE.DirectionalLight("#ffffff", 1.3);
+    const keyLight = new THREE.DirectionalLight("#ffffff", 1.35);
     keyLight.position.set(3, 5, 4);
     scene.add(keyLight);
 
-    const rimLight = new THREE.DirectionalLight("#3b82f6", 0.7);
+    const rimLight = new THREE.DirectionalLight("#3b82f6", 0.8);
     rimLight.position.set(-4, 2, -3);
     scene.add(rimLight);
 
@@ -218,6 +737,7 @@ export function clearDynamicThreeObjects(scene: THREE.Scene) {
   for (const l of keepLights) {
     scene.add(l);
   }
+  scene.background = new THREE.Color("#111214");
 }
 
 export function drawMandatoryWatermark(
@@ -392,6 +912,7 @@ export function renderFrameToCanvas(params: {
             D,
             P,
             U: STUDIO_2D_HELPERS,
+            U3: STUDIO_3D_HELPERS,
           });
           threeStage.renderer.render(threeStage.scene, threeStage.camera);
           ctx.drawImage(threeStage.renderer.domElement, 0, 0, W, H);
@@ -433,25 +954,17 @@ export function renderFrameToCanvas(params: {
 
 export const EXTRA_MODE_PRESETS: CompositionTemplate[] = [
   {
-    id: "clay-promo-30s",
-    name: "Clay Motion (Gratis Promo)",
+    id: "clay-motion-viral",
+    name: "Clay Motion Viral (30s)",
     category: "Clay",
-    description: "Karakter clay kenyal dengan squash & stretch, lantai lengkung, dan shockwave ledakan.",
+    description: "Gaya karakter 3D & motion bertekstur dengan transisi alur 30 detik yang pas untuk konten pendek.",
     mode: "2d",
-    code: `/* props
+    code: `/* captions
 [
-  {"key":"brandName","label":"Nama Tools","type":"text","value":"C2v KeJaa"},
-  {"key":"accent","label":"Warna Clay","type":"color","value":"#3B82F6"}
-]
-*/
-
-/* captions
-[
-  {"start":0.2,"end":6.0,"text":"Kenalan sama C2v KeJaa, studio bikin video motion graphic langsung dari kode JavaScript."},
-  {"start":6.1,"end":12.0,"text":"Ganti scene otomatis dengan transisi halus dan timing visual yang presisi."},
-  {"start":12.1,"end":18.0,"text":"Ada efek suara otomatis dari kode dan scene, plus ledakan visual yang selaras."},
-  {"start":18.1,"end":24.0,"text":"Sinkronkan dengan voice kamu dan render langsung di perangkat sendiri."},
-  {"start":24.1,"end":30.0,"text":"100% gratis dipakai. Tulis kodenya dan jadikan video sekarang."}
+  {"start":0.2,"end":6.0,"text":"Gaya Clay & Motion di C2v KeJaa — gerak memantul halus dengan pencahayaan lembut."},
+  {"start":6.1,"end":12.0,"text":"Tiap bagian punya waktu yang jelas agar penonton fokus dari awal sampai akhir."},
+  {"start":12.1,"end":18.0,"text":"Puncak momen muncul di tengah durasi lalu kembali tenang dan stabil."},
+  {"start":18.1,"end":30.0,"text":"Cocok untuk konten edukasi dan cerita singkat langsung dari kode."}
 ]
 */
 
@@ -461,31 +974,31 @@ const nowT = Math.max(0, Math.min(D > 0 ? D : 30, t));
 const minSide = Math.min(W, H);
 
 const bg = ctx.createLinearGradient(0, 0, 0, H);
-bg.addColorStop(0, "#12151C");
-bg.addColorStop(1, "#0E1015");
+bg.addColorStop(0, "#141923");
+bg.addColorStop(0.55, "#1E293B");
+bg.addColorStop(1, "#0F172A");
 ctx.fillStyle = bg;
 ctx.fillRect(0, 0, W, H);
 
 const floorY = H * 0.63;
-ctx.fillStyle = "#1E2430";
-ctx.beginPath();
-ctx.moveTo(-20, H + 20);
-ctx.lineTo(-20, floorY);
-ctx.quadraticCurveTo(W * 0.5, floorY - 24 + Math.sin(nowT * 1.4) * 7, W + 20, floorY);
-ctx.lineTo(W + 20, H + 20);
-ctx.closePath();
-ctx.fill();
+const floorGrad = ctx.createLinearGradient(0, floorY - 24, 0, H);
+floorGrad.addColorStop(0, "rgba(59, 130, 246, 0.24)");
+floorGrad.addColorStop(1, "rgba(15, 23, 42, 0.96)");
+ctx.fillStyle = floorGrad;
+ctx.fillRect(0, floorY, W, H - floorY);
 
 const isBoom = nowT >= 12.0 && nowT <= 14.0;
 const boomP = isBoom ? U.clamp((nowT - 12.0) / 2.0) : 0;
+
 if (isBoom) {
-  ctx.strokeStyle = accent;
-  ctx.globalAlpha = 1 - boomP;
-  ctx.lineWidth = 4 * (1 - boomP) + 1;
+  const ringR = minSide * (0.08 + boomP * 0.34);
+  ctx.save();
+  ctx.strokeStyle = \`rgba(147, 197, 253, \${(1 - boomP) * 0.7})\`;
+  ctx.lineWidth = Math.max(3, (1 - boomP) * 10);
   ctx.beginPath();
-  ctx.arc(W * 0.5, floorY - 50, U.lerp(16, minSide * 0.36, U.easeOut(boomP)), 0, Math.PI * 2);
+  ctx.arc(W * 0.5, floorY - 8, ringR, 0, Math.PI * 2);
   ctx.stroke();
-  ctx.globalAlpha = 1;
+  ctx.restore();
 }
 
 const hop = Math.abs(Math.sin(nowT * 3.6));
@@ -497,12 +1010,12 @@ const r = Math.max(56, minSide * 0.11);
 
 ctx.save();
 ctx.translate(cx, cy);
-ctx.scale(sq, 1 / sq);
+ctx.scale(sq, 2 - sq);
 
 const g = ctx.createRadialGradient(-r * 0.25, -r * 0.25, r * 0.1, 0, 0, r * 0.75);
 g.addColorStop(0, "#93C5FD");
 g.addColorStop(0.55, accent);
-g.addColorStop(1, "#172554");
+g.addColorStop(1, "#1D4ED8");
 ctx.fillStyle = g;
 ctx.beginPath();
 ctx.roundRect(-r * 0.58, -r * 0.5, r * 1.16, r * 0.96, r * 0.44);
@@ -610,29 +1123,34 @@ ctx.fillText("PIXEL STUDIO 3D/2D", W * 0.5, snap(H * 0.22));
 ]
 */
 
-const coreGeo = new THREE.TorusKnotGeometry(1.05, 0.32, 96, 20);
-const coreMat = new THREE.MeshStandardMaterial({
-  color: "#3B82F6",
-  roughness: 0.28,
-  metalness: 0.45,
-});
+U3.setBg(scene, { type: "grid", bg: "#0F172A", line: "rgba(147,197,253,0.16)", accent: "#3B82F6" });
+
+const floor = new THREE.Mesh(
+  new THREE.BoxGeometry(5.5, 0.22, 5.5),
+  U3.mat({ pattern: "grid", bg: "#1E293B", fg: "rgba(147,197,253,0.25)", accent: "#3B82F6", repeatX: 3, repeatY: 3 })
+);
+floor.position.y = -1.25;
+scene.add(floor);
+
+const coreGeo = new THREE.TorusKnotGeometry(0.95, 0.28, 84, 18);
+const coreMat = U3.mat({ pattern: "dots", bg: "#2563EB", fg: "rgba(255,255,255,0.25)", accent: "#93C5FD", roughness: 0.28, metalness: 0.45 });
 const coreMesh = new THREE.Mesh(coreGeo, coreMat);
 coreMesh.rotation.x = t * 0.7;
 coreMesh.rotation.y = t * 1.1;
 coreMesh.position.y = 0.2 + Math.sin(t * 2.2) * 0.18;
 scene.add(coreMesh);
 
-const ringGeo = new THREE.TorusGeometry(2.05, 0.03, 16, 80);
+const ringGeo = new THREE.TorusGeometry(1.85, 0.03, 16, 72);
 const ringMat = new THREE.MeshBasicMaterial({ color: "#93C5FD" });
 const ringMesh = new THREE.Mesh(ringGeo, ringMat);
 ringMesh.rotation.x = Math.PI * 0.35 + Math.sin(t * 0.8) * 0.15;
 ringMesh.rotation.y = t * 0.4;
 scene.add(ringMesh);
 
-camera.position.x = Math.sin(t * 0.65) * 4.2;
-camera.position.y = 1.2 + Math.cos(t * 0.5) * 0.7;
-camera.position.z = Math.cos(t * 0.65) * 4.2;
-camera.lookAt(0, 0.1, 0);
+camera.position.x = Math.sin(t * 0.65) * 4.6;
+camera.position.y = 1.45 + Math.cos(t * 0.5) * 0.5;
+camera.position.z = Math.cos(t * 0.65) * 4.6;
+camera.lookAt(0, -0.1, 0);
 `,
   },
 ];
