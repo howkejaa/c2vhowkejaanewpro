@@ -1,24 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Plus_Jakarta_Sans, Fraunces, JetBrains_Mono } from "next/font/google";
 import "./globals.css";
-
-const fontSans = Plus_Jakarta_Sans({
-  subsets: ["latin"],
-  weight: ["400", "500", "600"],
-  variable: "--font-sans",
-});
-
-const fontBrand = Fraunces({
-  subsets: ["latin"],
-  weight: ["400", "500"],
-  variable: "--font-brand",
-});
-
-const fontMono = JetBrains_Mono({
-  subsets: ["latin"],
-  weight: ["400", "500"],
-  variable: "--font-mono",
-});
 
 export const metadata: Metadata = {
   title: "C2v KeJaa — JavaScript to Video Studio",
@@ -38,10 +19,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html
-      lang="id"
-      className={`${fontSans.variable} ${fontBrand.variable} ${fontMono.variable}`}
-    >
+    <html lang="id">
       <body className="min-h-screen bg-[#111214] font-sans text-[#F3F4F6] antialiased selection:bg-[#3B82F6]/30 selection:text-white">
         {children}
       </body>
