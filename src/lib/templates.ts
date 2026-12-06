@@ -5,6 +5,7 @@ export const COMPOSITION_TEMPLATES: CompositionTemplate[] = [
     id: "code-card-explainer",
     name: "Code Card Explainer",
     category: "Edukasi Kode",
+    mode: "2d",
     description: "Kartu editor kode dengan pengetikan bertahap dan sorotan baris mengikuti waktu voice.",
     code: `/* props [
   {"key":"title","label":"Judul Kartu","type":"text","value":"async function fetchUser()"},
@@ -128,6 +129,7 @@ ctx.restore();`,
     id: "terminal-output-reveal",
     name: "Terminal Output",
     category: "CLI & Log",
+    mode: "2d",
     description: "Simulasi perintah terminal dan keluaran bertahap sesuai durasi audio.",
     code: `/* props [
   {"key":"command","label":"Perintah CLI","type":"text","value":"npm run build"},
