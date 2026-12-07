@@ -2,6 +2,115 @@ import { CompositionTemplate } from "./types";
 
 export const COMPOSITION_TEMPLATES: CompositionTemplate[] = [
   {
+    id: "photo-collage-story",
+    name: "Photo Collage & Story (Image Prop)",
+    category: "Foto & Kolase",
+    mode: "2d",
+    description: "Template kolase 3 slot foto unggahan user dari panel Props dengan animasi spring & zoom halus.",
+    code: `/* props [
+  {"key":"judul","label":"Judul Utama","type":"text","value":"FOTO DUMP 2026"},
+  {"key":"subjudul","label":"Subjudul","type":"text","value":"Momen Pilihan Tahun Ini"},
+  {"key":"accent","label":"Warna Aksen","type":"color","value":"#3B82F6"},
+  {"key":"fotoUtama","label":"Foto Utama","type":"image","value":""},
+  {"key":"fotoKiri","label":"Foto Kiri","type":"image","value":""},
+  {"key":"fotoKanan","label":"Foto Kanan","type":"image","value":""}
+] */
+/* config {"mode":"2d","rasio":"9:16","resolusi":1080,"fps":30,"volVoice":1,"volEfek":0.8} */
+/* timeline [
+  {"t":0.2,"n":"whoosh-03","v":0.75},
+  {"t":1.1,"n":"klik-05","v":0.7}
+] */
+/* captions [
+  {"start":0.2,"end":5.5,"text":"Unggah foto pilihanmu lewat panel Props dan langsung tampil di video."}
+] */
+
+const judul = String(P.judul || "FOTO DUMP");
+const subjudul = String(P.subjudul || "Momen Pilihan");
+const accent = String(P.accent || "#3B82F6");
+const nowT = Math.max(0, t);
+
+ctx.save();
+ctx.fillStyle = "#111317";
+ctx.fillRect(0, 0, W, H);
+
+const step = Math.max(28, Math.round(W * 0.06));
+ctx.strokeStyle = "rgba(255, 255, 255, 0.045)";
+ctx.lineWidth = 1;
+for (let x = 0; x <= W; x += step) {
+  ctx.beginPath();
+  ctx.moveTo(x, 0);
+  ctx.lineTo(x, H);
+  ctx.stroke();
+}
+for (let y = 0; y <= H; y += step) {
+  ctx.beginPath();
+  ctx.moveTo(0, y);
+  ctx.lineTo(W, y);
+  ctx.stroke();
+}
+
+const padX = Math.round(W * 0.07);
+const titleP = U.easeOutCubic(nowT / 0.65);
+const titleY = Math.round(H * 0.13) + (1 - titleP) * 20;
+
+ctx.globalAlpha = titleP;
+ctx.fillStyle = "#F9FAFB";
+ctx.font = \`800 \${Math.max(26, Math.round(W * 0.058))}px sans-serif\`;
+ctx.textAlign = "left";
+ctx.fillText(judul, padX, titleY);
+
+ctx.fillStyle = "#9CA3AF";
+ctx.font = \`500 \${Math.max(14, Math.round(W * 0.028))}px sans-serif\`;
+ctx.fillText(subjudul, padX, titleY + Math.round(W * 0.052));
+
+ctx.fillStyle = accent;
+ctx.fillRect(padX, titleY + Math.round(W * 0.072), Math.round(W * 0.2), 4);
+ctx.globalAlpha = 1;
+
+// Slot Foto Utama
+const mainP = U.spring(nowT - 0.3, 11, 5.2);
+const mainW = W - padX * 2;
+const mainH = Math.round(H * 0.36);
+const mainX = padX;
+const mainY = Math.round(H * 0.23);
+
+ctx.save();
+ctx.globalAlpha = U.clamp((nowT - 0.3) / 0.28);
+ctx.translate(mainX + mainW / 2, mainY + mainH / 2 + (1 - mainP) * 24);
+ctx.scale(0.95 + 0.05 * mainP, 0.95 + 0.05 * mainP);
+U.drawPhoto(ctx, P.fotoUtama, -mainW / 2, -mainH / 2, mainW, mainH, {
+  radius: 16,
+  zoom: 1.02 + Math.sin(nowT * 0.65) * 0.02,
+  placeholderLabel: "FOTO UTAMA",
+});
+ctx.restore();
+
+// 2 Slot Foto Bawah (Stagger)
+const [pLeft, pRight] = U.stagger(nowT, 0.75, 2, 0.28, 0.6);
+const subGap = 14;
+const subW = (W - padX * 2 - subGap) / 2;
+const subH = Math.round(H * 0.21);
+const subY = mainY + mainH + subGap;
+
+ctx.save();
+ctx.globalAlpha = pLeft;
+U.drawPhoto(ctx, P.fotoKiri, padX, subY + (1 - pLeft) * 18, subW, subH, {
+  radius: 14,
+  placeholderLabel: "FOTO KIRI",
+});
+ctx.restore();
+
+ctx.save();
+ctx.globalAlpha = pRight;
+U.drawPhoto(ctx, P.fotoKanan, padX + subW + subGap, subY + (1 - pRight) * 18, subW, subH, {
+  radius: 14,
+  placeholderLabel: "FOTO KANAN",
+});
+ctx.restore();
+
+ctx.restore();`,
+  },
+  {
     id: "c2v-viral-3d-story",
     name: "C2v KeJaa Viral 3D Story (30s)",
     category: "Viral 3D",
@@ -31,7 +140,6 @@ const accent = String(P.accent || "#3B82F6");
 const shirt = String(P.shirtColor || "#2563EB");
 const nowT = Math.max(0, Math.min(D || 30, t));
 
-// 1. Background dinamis mengikuti bab & waktu dari kode
 if (nowT < 7.5) {
   U3.setBg(scene, { type: "sky", top: "#1E3A8A", bottom: "#DBEAFE", accent });
 } else if (nowT < 15.0) {
@@ -42,7 +150,6 @@ if (nowT < 7.5) {
   U3.setBg(scene, { type: "grid", bg: "#0B1120", line: "rgba(96,165,250,0.22)", accent });
 }
 
-// 2. Panggung utama bertekstur kayu / batu / rumput sesuai bab
 const stagePattern = nowT < 7.5 ? "grass" : nowT < 15.0 ? "grid" : nowT < 22.5 ? "wood" : "stone";
 const stageBg = nowT < 7.5 ? "#1E3A8A" : nowT < 15.0 ? "#1E293B" : nowT < 22.5 ? "#334155" : "#1E293B";
 const stage = new THREE.Mesh(
@@ -61,7 +168,6 @@ const stage = new THREE.Mesh(
 stage.position.set(0, -1.05, 0);
 scene.add(stage);
 
-// Bingkai aksen tipis di sekeliling panggung
 const frame = new THREE.Mesh(
   new THREE.BoxGeometry(4.52, 0.05, 4.52),
   U3.mat({ color: accent, roughness: 0.25, metalness: 0.5 })
@@ -69,7 +175,6 @@ const frame = new THREE.Mesh(
 frame.position.set(0, -0.9, 0);
 scene.add(frame);
 
-// Properti pendukung (pohon & mockup layar C2V)
 const treeLeft = U3.addTree(-1.55, -0.88, -1.15, 0.85, accent);
 const treeRight = U3.addTree(1.55, -0.88, -1.15, 0.78, "#60A5FA");
 scene.add(treeLeft, treeRight);
@@ -79,7 +184,6 @@ mockup.rotation.y = Math.sin(nowT * 1.2) * 0.22;
 mockup.position.y = 0.28 + Math.sin(nowT * 2.2) * 0.08;
 scene.add(mockup);
 
-// 3. Karakter 3D utama dengan aksi viral per fase waktu
 const charRig = U3.createCharacter({
   shirtColor: shirt,
   pantsColor: "#1E293B",
@@ -134,7 +238,6 @@ if (nowT < 7.5) {
 }
 scene.add(charRig.group);
 
-// 4. Kamera mengikuti adegan dengan tetap menjaga panggung & karakter di safe zone
 const camAngle = Math.sin(nowT * 0.35) * 0.28;
 camera.position.set(
   Math.sin(camAngle) * 5.6,
