@@ -27,12 +27,39 @@ export function getCanvasDimensions(
   return { width, height };
 }
 
+export interface PhotoDrawOptions {
+  radius?: number;
+  zoom?: number;
+  panX?: number;
+  panY?: number;
+  placeholderBg?: string;
+  placeholderLabel?: string;
+}
+
 export interface Studio2DHelpers {
   clamp: (v: number, min?: number, max?: number) => number;
   lerp: (a: number, b: number, u: number) => number;
   easeInOut: (v: number) => number;
   easeOut: (v: number) => number;
+  easeOutCubic: (v: number) => number;
+  easeInOutCubic: (v: number) => number;
   spring: (elapsed: number, freq?: number, damping?: number) => number;
+  stagger: (
+    now: number,
+    start: number,
+    count: number,
+    stepDelay: number,
+    durStep: number
+  ) => number[];
+  drawPhoto: (
+    ctx: CanvasRenderingContext2D,
+    img: unknown,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    opts?: number | PhotoDrawOptions
+  ) => void;
   iso: (bx: number, by: number, ix: number, iy: number, iz?: number, bw?: number, bh?: number) => {
     x: number;
     y: number;
@@ -58,10 +85,84 @@ export const STUDIO_2D_HELPERS: Studio2DHelpers = {
     const x = Math.max(0, Math.min(1, v));
     return 1 - Math.pow(1 - x, 3);
   },
+  easeOutCubic: (v) => {
+    const x = Math.max(0, Math.min(1, v));
+    return 1 - Math.pow(1 - x, 3);
+  },
+  easeInOutCubic: (v) => {
+    const x = Math.max(0, Math.min(1, v));
+    return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+  },
   spring: (elapsed, freq = 13, damping = 5.2) => {
     if (elapsed <= 0) return 0;
     const x = Math.max(0, Math.min(1, elapsed * 2.1));
     return 1 - Math.exp(-damping * x) * Math.cos(freq * x);
+  },
+  stagger: (now, start, count, stepDelay, durStep) => {
+    const list: number[] = [];
+    for (let i = 0; i < count; i++) {
+      const t0 = start + i * stepDelay;
+      const x = Math.max(0, Math.min(1, (now - t0) / Math.max(0.0001, durStep)));
+      list.push(1 - Math.pow(1 - x, 3));
+    }
+    return list;
+  },
+  drawPhoto: (ctx, img, x, y, w, h, opts = {}) => {
+    const radius = typeof opts === "number" ? opts : opts.radius ?? 14;
+    const zoom = typeof opts === "object" && opts.zoom ? opts.zoom : 1;
+    const panX = typeof opts === "object" && opts.panX ? opts.panX : 0;
+    const panY = typeof opts === "object" && opts.panY ? opts.panY : 0;
+    const placeholderBg = (typeof opts === "object" && opts.placeholderBg) || "#1A202C";
+    const placeholderLabel = (typeof opts === "object" && opts.placeholderLabel) || "SLOT FOTO";
+
+    const drawable = img as
+      | (CanvasImageSource & {
+          width?: number;
+          height?: number;
+          naturalWidth?: number;
+          naturalHeight?: number;
+        })
+      | null
+      | undefined;
+
+    ctx.save();
+    ctx.beginPath();
+    if (typeof ctx.roundRect === "function") {
+      ctx.roundRect(x, y, w, h, radius);
+    } else {
+      ctx.rect(x, y, w, h);
+    }
+    ctx.clip();
+
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+
+    const imgW = drawable ? drawable.naturalWidth || drawable.width || 0 : 0;
+    const imgH = drawable ? drawable.naturalHeight || drawable.height || 0 : 0;
+
+    if (drawable && imgW > 0 && imgH > 0) {
+      const baseScale = Math.max(w / imgW, h / imgH);
+      const drawW = imgW * baseScale * zoom;
+      const drawH = imgH * baseScale * zoom;
+      const dx = x + (w - drawW) * 0.5 + panX * (drawW - w) * 0.5;
+      const dy = y + (h - drawH) * 0.5 + panY * (drawH - h) * 0.5;
+      ctx.drawImage(drawable, dx, dy, drawW, drawH);
+    } else {
+      ctx.fillStyle = placeholderBg;
+      ctx.fillRect(x, y, w, h);
+
+      ctx.strokeStyle = "rgba(148, 163, 184, 0.28)";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(x + 8, y + 8, w - 16, h - 16);
+
+      ctx.fillStyle = "rgba(226, 232, 240, 0.55)";
+      ctx.font = `600 ${Math.max(11, Math.round(Math.min(w, h) * 0.08))}px monospace`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(placeholderLabel, x + w / 2, y + h / 2);
+    }
+
+    ctx.restore();
   },
   iso: (bx, by, ix, iy, iz = 0, bw = 280, bh = 150) => ({
     x: bx + (ix - iy) * (bw * 0.42),
@@ -605,13 +706,15 @@ export const STUDIO_3D_HELPERS: Studio3DHelpers = {
   },
 };
 
+export type RuntimePropsMap = Record<string, unknown>;
+
 export type CompiledFrameFn = (
   ctx: CanvasRenderingContext2D,
   t: number,
   W: number,
   H: number,
   D: number,
-  P: Record<string, string | number | boolean>,
+  P: RuntimePropsMap,
   U: Studio2DHelpers
 ) => void;
 
@@ -624,7 +727,7 @@ export type Compiled3DFn = (params: {
   W: number;
   H: number;
   D: number;
-  P: Record<string, string | number | boolean>;
+  P: RuntimePropsMap;
   U: Studio2DHelpers;
   U3: Studio3DHelpers;
 }) => void;
@@ -659,7 +762,7 @@ export function compile3DComposition(code: string): {
       W: number;
       H: number;
       D: number;
-      P: Record<string, string | number | boolean>;
+      P: RuntimePropsMap;
       U: Studio2DHelpers;
       U3: Studio3DHelpers;
     }) => void;
@@ -857,7 +960,7 @@ export function renderFrameToCanvas(params: {
   W: number;
   H: number;
   D: number;
-  P: Record<string, string | number | boolean>;
+  P: RuntimePropsMap;
   captions: CaptionItem[];
   ratio: AspectRatio;
   showSafeZone: boolean;
@@ -881,6 +984,8 @@ export function renderFrameToCanvas(params: {
   } = params;
 
   ctx.clearRect(0, 0, W, H);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
   ctx.fillStyle = "#0F1115";
   ctx.fillRect(0, 0, W, H);
 
