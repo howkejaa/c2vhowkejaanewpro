@@ -6,7 +6,7 @@ export type EngineMode = "2d" | "3d";
 export interface PropSchemaItem {
   key: string;
   label: string;
-  type: "text" | "color" | "range" | "number" | "checkbox";
+  type: "text" | "color" | "range" | "number" | "checkbox" | "image";
   value: string | number | boolean;
   min?: number;
   max?: number;
