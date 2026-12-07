@@ -36,6 +36,7 @@ import {
   getCanvasDimensions,
   PERMANENT_WATERMARK_TEXT,
   renderFrameToCanvas,
+  RuntimePropsMap,
   ThreeStageRuntime,
 } from "@/lib/canvasRenderer";
 import {
@@ -50,6 +51,14 @@ type ActiveTab = "code" | "voice" | "render" | "saved";
 
 const STORAGE_DRAFT_KEY = "c2v_kejaa_active_draft_v1";
 const STORAGE_SAVED_KEY = "c2v_kejaa_saved_list_v1";
+
+interface UploadedImageAsset {
+  img: HTMLImageElement;
+  url: string;
+  name: string;
+  width: number;
+  height: number;
+}
 
 function formatSeconds(sec: number): string {
   if (!Number.isFinite(sec) || sec < 0) return "0.0s";
@@ -80,8 +89,9 @@ export default function StudioApp() {
   const [currentTime, setCurrentTime] = useState<number>(0);
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
 
-  // Prop values override
+  // Prop values override & uploaded image cache
   const [propValues, setPropValues] = useState<Record<string, string | number | boolean>>({});
+  const [uploadedImages, setUploadedImages] = useState<Record<string, UploadedImageAsset>>({});
 
   // Render state
   const [isRendering, setIsRendering] = useState<boolean>(false);
@@ -128,6 +138,83 @@ export default function StudioApp() {
       return next;
     });
   }, [parsed.propsSchema]);
+
+  // Merge scalar props with decoded image elements for runtime P
+  const runtimeProps = useMemo<RuntimePropsMap>(() => {
+    const merged: RuntimePropsMap = { ...propValues };
+    for (const item of parsed.propsSchema) {
+      if (item.type === "image") {
+        const asset = uploadedImages[item.key];
+        merged[item.key] = asset ? asset.img : null;
+        merged[`${item.key}Meta`] = asset
+          ? { name: asset.name, width: asset.width, height: asset.height }
+          : null;
+      }
+    }
+    return merged;
+  }, [propValues, parsed.propsSchema, uploadedImages]);
+
+  const handleImagePropUpload = useCallback(
+    async (key: string, e: React.ChangeEvent<HTMLInputElement>) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+
+      const objectUrl = URL.createObjectURL(file);
+      const img = new Image();
+      img.src = objectUrl;
+
+      const loadedOk = await new Promise<boolean>((resolve) => {
+        img.onload = () => resolve(true);
+        img.onerror = () => resolve(false);
+      });
+
+      if (!loadedOk) {
+        URL.revokeObjectURL(objectUrl);
+        setStatusNotice("File gambar gagal dimuat. Gunakan PNG, JPG, atau WEBP.");
+        return;
+      }
+
+      if (typeof img.decode === "function") {
+        try {
+          await img.decode();
+        } catch {
+          // Ignore decode fallback
+        }
+      }
+
+      setUploadedImages((prev) => {
+        if (prev[key]?.url) {
+          URL.revokeObjectURL(prev[key].url);
+        }
+        return {
+          ...prev,
+          [key]: {
+            img,
+            url: objectUrl,
+            name: file.name,
+            width: img.naturalWidth || img.width,
+            height: img.naturalHeight || img.height,
+          },
+        };
+      });
+      setPropValues((prev) => ({ ...prev, [key]: file.name }));
+      setStatusNotice(`Foto "${file.name}" siap dipakai di komposisi.`);
+    },
+    []
+  );
+
+  const handleImagePropClear = useCallback((key: string) => {
+    setUploadedImages((prev) => {
+      const existing = prev[key];
+      if (existing?.url) {
+        URL.revokeObjectURL(existing.url);
+      }
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+    setPropValues((prev) => ({ ...prev, [key]: "" }));
+  }, []);
 
   // Apply /* config {...} */ if enabled
   useEffect(() => {
@@ -236,7 +323,7 @@ export default function StudioApp() {
         W: dimensions.width,
         H: dimensions.height,
         D: effectiveDuration,
-        P: propValues,
+        P: runtimeProps,
         captions: parsed.captions,
         ratio,
         showSafeZone: hideGuides ? false : showSafeZone,
@@ -249,7 +336,7 @@ export default function StudioApp() {
       compiled3d,
       engineMode,
       effectiveDuration,
-      propValues,
+      runtimeProps,
       parsed.captions,
       ratio,
       showSafeZone,
@@ -317,7 +404,6 @@ export default function StudioApp() {
             ? voiceAudioRef.current.currentTime
             : prev + dt;
 
-        // Trigger synthetic sound effects during preview
         if (previewAudioCtx && effectVolume > 0) {
           activeTimelineEvents.forEach((ev, idx) => {
             if (
@@ -359,7 +445,7 @@ export default function StudioApp() {
     voiceUrl,
     voiceVolume,
     effectVolume,
-    parsed.timelineEvents,
+    activeTimelineEvents,
     effectiveDuration,
   ]);
 
@@ -387,7 +473,10 @@ export default function StudioApp() {
       return;
     }
 
-    const hasSyntaxError = engineMode === "3d" ? Boolean(compiled3d.error || !compiled3d.fn) : Boolean(compiled.error || !compiled.fn);
+    const hasSyntaxError =
+      engineMode === "3d"
+        ? Boolean(compiled3d.error || !compiled3d.fn)
+        : Boolean(compiled.error || !compiled.fn);
     if (hasSyntaxError) {
       setActiveTab("code");
       setStatusNotice("Perbaiki error sintaks JavaScript terlebih dahulu.");
@@ -405,7 +494,6 @@ export default function StudioApp() {
       setRenderedVideoUrl(null);
     }
 
-    // Request Screen Wake Lock if supported
     let wakeLock: WakeLockSentinel | null = null;
     try {
       if ("wakeLock" in navigator) {
@@ -422,7 +510,6 @@ export default function StudioApp() {
       const rCtx = renderCanvas.getContext("2d");
       if (!rCtx) throw new Error("Canvas context gagal dibuat.");
 
-      // Decode voice & mix with synthetic sound effects
       const mixCtx = new AudioContext();
       const voiceArrayBuf = await voiceFile.arrayBuffer();
       const decodedVoice = await mixCtx.decodeAudioData(voiceArrayBuf);
@@ -466,7 +553,7 @@ export default function StudioApp() {
 
       const recorder = new MediaRecorder(combinedStream, {
         mimeType: chosenMime,
-        videoBitsPerSecond: resolution === 1080 ? 8_000_000 : 4_500_000,
+        videoBitsPerSecond: resolution === 1080 ? 10_000_000 : 5_500_000,
       });
 
       const chunks: BlobPart[] = [];
@@ -500,7 +587,7 @@ export default function StudioApp() {
           W: dimensions.width,
           H: dimensions.height,
           D: voiceDuration,
-          P: propValues,
+          P: runtimeProps,
           captions: parsed.captions,
           ratio,
           showSafeZone: false,
@@ -595,10 +682,8 @@ export default function StudioApp() {
 
   return (
     <div className="mx-auto flex min-h-screen max-w-[1440px] flex-col pb-24">
-      {/* Hidden audio element for voice preview sync */}
       {voiceUrl && <audio ref={voiceAudioRef} src={voiceUrl} preload="auto" />}
 
-      {/* Top Bar: Text-only classy relaxed logo "C2v KeJaa" */}
       <header className="sticky top-0 z-20 flex h-16 items-center justify-between border-b border-white/[0.08] bg-[#111214]/95 px-4 backdrop-blur md:px-8">
         <div className="flex items-baseline gap-3">
           <span className="font-serif text-2xl font-normal tracking-tight text-[#F3F4F6]">
@@ -610,7 +695,6 @@ export default function StudioApp() {
         </div>
 
         <div className="flex items-center gap-2">
-          {/* Quick Aspect Ratio Selector */}
           <div className="flex items-center rounded-lg border border-white/[0.08] bg-[#17181B] p-1">
             {(["9:16", "16:9", "1:1", "4:5"] as AspectRatio[]).map((r) => (
               <button
@@ -641,7 +725,6 @@ export default function StudioApp() {
         </div>
       </header>
 
-      {/* Status Notice */}
       {statusNotice && (
         <div className="mx-4 mt-4 flex items-center justify-between rounded-lg border border-white/[0.08] bg-[#17181B] px-4 py-2.5 text-xs text-[#D1D5DB] md:mx-8">
           <span>{statusNotice}</span>
@@ -655,9 +738,7 @@ export default function StudioApp() {
         </div>
       )}
 
-      {/* Main Split Workspace */}
       <main className="grid flex-1 grid-cols-1 gap-6 p-4 md:p-8 lg:grid-cols-12">
-        {/* Left / Top: Canvas Preview Stage */}
         <section className="flex flex-col gap-4 lg:col-span-5">
           <div className="flex flex-col rounded-2xl border border-white/[0.08] bg-[#17181B] p-4">
             <div className="mb-3 flex items-center justify-between">
@@ -686,7 +767,6 @@ export default function StudioApp() {
               </button>
             </div>
 
-            {/* Canvas Container */}
             <div className="relative flex min-h-[340px] items-center justify-center overflow-hidden rounded-xl border border-white/[0.06] bg-[#0B0C0E] p-3">
               <canvas
                 ref={canvasRef}
@@ -694,7 +774,6 @@ export default function StudioApp() {
               />
             </div>
 
-            {/* Scrubber & Transport Controls */}
             <div className="mt-4 flex flex-col gap-3">
               <div className="flex items-center gap-3">
                 <button
@@ -749,7 +828,6 @@ export default function StudioApp() {
                 </span>
               </div>
 
-              {/* Mandatory Voice Gate Banner */}
               {!voiceFile ? (
                 <div className="flex items-center justify-between rounded-xl border border-amber-500/25 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-200">
                   <div className="flex items-center gap-2">
@@ -780,7 +858,6 @@ export default function StudioApp() {
             </div>
           </div>
 
-          {/* Device Render Warning Card */}
           <div className="rounded-2xl border border-white/[0.08] bg-[#17181B] p-4 text-xs text-[#9CA3AF]">
             <div className="flex items-start gap-2.5">
               <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 stroke-[1.5] text-[#3B82F6]" />
@@ -801,7 +878,6 @@ export default function StudioApp() {
           </div>
         </section>
 
-        {/* Right / Bottom: Active Tab Panels */}
         <section className="flex flex-col lg:col-span-7">
           {activeTab === "code" && (
             <div className="flex flex-col gap-4 rounded-2xl border border-white/[0.08] bg-[#17181B] p-5">
@@ -811,7 +887,7 @@ export default function StudioApp() {
                     Editor JavaScript Canvas
                   </h1>
                   <p className="text-xs text-[#9CA3AF]">
-                    Variabel tersedia: ctx, t, W, H, D, P
+                    Variabel tersedia: ctx, t, W, H, D, P, U (drawPhoto, spring, stagger)
                   </p>
                 </div>
 
@@ -843,7 +919,9 @@ export default function StudioApp() {
                         setCode(found.code);
                         if (found.mode) setEngineMode(found.mode);
                         setCurrentTime(0);
-                        setStatusNotice(`Template "${found.name}" dimuat (${found.mode.toUpperCase()}).`);
+                        setStatusNotice(
+                          `Template "${found.name}" dimuat (${found.mode.toUpperCase()}).`
+                        );
                       }
                     }}
                     className="h-9 rounded-lg border border-white/[0.08] bg-[#1E2025] px-3 text-xs text-[#F3F4F6] focus:border-[#3B82F6] focus:outline-none"
@@ -883,18 +961,61 @@ export default function StudioApp() {
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     {parsed.propsSchema.map((prop) => {
                       const currentVal = propValues[prop.key] ?? prop.value;
+                      const imgAsset = uploadedImages[prop.key];
                       return (
-                        <label
+                        <div
                           key={prop.key}
                           className="flex flex-col gap-1.5 rounded-lg border border-white/[0.06] bg-[#17181B] p-3 text-xs"
                         >
                           <div className="flex items-center justify-between text-[#9CA3AF]">
                             <span>{prop.label}</span>
-                            <span className="font-mono tabular-nums text-[#F3F4F6]">
-                              {String(currentVal)}
+                            <span className="max-w-[140px] truncate font-mono tabular-nums text-[#F3F4F6]">
+                              {prop.type === "image"
+                                ? imgAsset
+                                  ? `${imgAsset.width}×${imgAsset.height}`
+                                  : "Kosong"
+                                : String(currentVal)}
                             </span>
                           </div>
-                          {prop.type === "color" ? (
+                          {prop.type === "image" ? (
+                            <div className="flex flex-col gap-2">
+                              <div className="flex items-center gap-2">
+                                <label className="flex h-8 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-md bg-[#3B82F6] px-2.5 text-xs font-medium text-white transition-colors hover:bg-[#2563EB]">
+                                  <Upload className="h-3.5 w-3.5 stroke-[1.75]" />
+                                  <span>{imgAsset ? "Ganti Foto" : "Unggah Foto"}</span>
+                                  <input
+                                    type="file"
+                                    accept="image/*"
+                                    onChange={(e) => handleImagePropUpload(prop.key, e)}
+                                    className="hidden"
+                                  />
+                                </label>
+                                {imgAsset && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleImagePropClear(prop.key)}
+                                    className="flex h-8 items-center justify-center rounded-md border border-white/[0.08] bg-[#0F1115] px-2.5 text-xs text-[#9CA3AF] hover:text-red-400"
+                                    title="Hapus foto"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5 stroke-[1.5]" />
+                                  </button>
+                                )}
+                              </div>
+                              {imgAsset && (
+                                <div className="flex items-center gap-2 rounded-md border border-white/[0.06] bg-[#0F1115] p-1.5">
+                                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                                  <img
+                                    src={imgAsset.url}
+                                    alt={prop.label}
+                                    className="h-8 w-8 rounded object-cover"
+                                  />
+                                  <span className="truncate font-mono text-[11px] text-[#93C5FD]">
+                                    {imgAsset.name}
+                                  </span>
+                                </div>
+                              )}
+                            </div>
+                          ) : prop.type === "color" ? (
                             <input
                               type="color"
                               value={String(currentVal)}
@@ -946,7 +1067,7 @@ export default function StudioApp() {
                               className="h-8 rounded-md border border-white/[0.08] bg-[#0F1115] px-2.5 text-xs text-[#F3F4F6]"
                             />
                           )}
-                        </label>
+                        </div>
                       );
                     })}
                   </div>
@@ -966,7 +1087,6 @@ export default function StudioApp() {
                 </p>
               </div>
 
-              {/* Voice File Upload Box */}
               <label className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-white/[0.16] bg-[#1E2025] p-6 text-center transition-colors hover:border-[#3B82F6]">
                 <Upload className="h-6 w-6 stroke-[1.5] text-[#3B82F6]" />
                 <span className="text-sm font-medium text-[#F3F4F6]">
@@ -985,7 +1105,6 @@ export default function StudioApp() {
                 />
               </label>
 
-              {/* Volume Sliders */}
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div className="rounded-xl border border-white/[0.08] bg-[#1E2025] p-4">
                   <div className="mb-2 flex items-center justify-between text-xs">
@@ -1030,7 +1149,6 @@ export default function StudioApp() {
                 </div>
               </div>
 
-              {/* Auto Sound Effects Generator */}
               <div className="rounded-xl border border-white/[0.08] bg-[#1E2025] p-4">
                 <div className="flex items-center justify-between gap-3">
                   <div>
@@ -1072,7 +1190,6 @@ export default function StudioApp() {
                 </div>
               </div>
 
-              {/* Synthetic Sound Effects Catalog */}
               <div className="rounded-xl border border-white/[0.08] bg-[#1E2025] p-4">
                 <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                   <h2 className="text-xs font-medium text-[#F3F4F6]">
@@ -1108,7 +1225,7 @@ export default function StudioApp() {
                   ))}
                 </div>
 
-                <div className="max-h-72 overflow-y-auto pr-1 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <div className="grid max-h-72 grid-cols-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2">
                   {SOUND_CATALOG.filter(
                     (item) => selectedFxCategory === "Semua" || item.category === selectedFxCategory
                   ).map((fx) => (
@@ -1229,7 +1346,6 @@ export default function StudioApp() {
                 </div>
               )}
 
-              {/* Mandatory Pre-Render Checklist */}
               <div className="rounded-xl border border-white/[0.08] bg-[#1E2025] p-4 text-xs">
                 <p className="mb-2 font-medium text-[#F3F4F6]">
                   Peringatan Sebelum Mulai Render ({totalFrames} frame)
@@ -1338,7 +1454,6 @@ export default function StudioApp() {
                 </div>
               )}
 
-              {/* Save current composition */}
               <div className="flex flex-col gap-2 sm:flex-row">
                 <input
                   type="text"
@@ -1356,7 +1471,6 @@ export default function StudioApp() {
                 </button>
               </div>
 
-              {/* Saved list */}
               <div className="space-y-2">
                 {savedDrafts.length === 0 ? (
                   <p className="rounded-xl border border-white/[0.06] bg-[#1E2025] p-4 text-xs text-[#9CA3AF]">
@@ -1411,7 +1525,6 @@ export default function StudioApp() {
         </section>
       </main>
 
-      {/* Bottom Tab Bar Navigation */}
       <nav
         aria-label="Navigasi utama"
         className="fixed inset-x-0 bottom-0 z-30 border-t border-white/[0.08] bg-[#141518]/95 backdrop-blur"
