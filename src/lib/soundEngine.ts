@@ -15,6 +15,9 @@ const SOUND_PREFIXES = [
   "pop",
   "ledakan",
   "impact",
+  "slash",
+  "kertas",
+  "notif",
   "laser",
   "alarm",
   "sirene",
@@ -38,16 +41,16 @@ const SOUND_PREFIXES = [
 
 const EXTRA_CATALOG: Array<[string, string, string, string[]]> = [
   // Transisi & Ganti Scene
-  ["whoosh-01", "Whoosh Halus", "Transisi & Scene", ["scene", "ganti", "transisi", "slide", "geser"]],
-  ["whoosh-02", "Whoosh Lebar", "Transisi & Scene", ["scene", "wipe", "lebar", "transisi"]],
-  ["whoosh-03", "Whoosh Cepat", "Transisi & Scene", ["cut", "cepat", "flash", "transisi"]],
+  ["whoosh-01", "Whoosh Halus", "Transisi & Scene", ["scene", "ganti", "transisi", "slide", "geser", "cam"]],
+  ["whoosh-02", "Whoosh Lebar", "Transisi & Scene", ["scene", "wipe", "lebar", "transisi", "pan"]],
+  ["whoosh-03", "Whoosh Cepat", "Transisi & Scene", ["cut", "cepat", "flash", "transisi", "zoom"]],
   ["whoosh-04", "Whoosh Udara", "Transisi & Scene", ["angin", "udara", "geser", "scene"]],
   ["whoosh-05", "Whoosh Teknis", "Transisi & Scene", ["panel", "tab", "buka", "scene"]],
   ["whoosh-06", "Whoosh Tajam", "Transisi & Scene", ["tajam", "potong", "ganti scene"]],
   ["whoosh-07", "Whoosh Gelap", "Transisi & Scene", ["gelap", "fade", "masuk"]],
   ["whoosh-08", "Whoosh Terang", "Transisi & Scene", ["terang", "keluar", "muncul"]],
   ["riser-01", "Riser Naik Halus", "Transisi & Scene", ["naik", "menanjak", "build", "siap"]],
-  ["riser-02", "Riser Tegangan", "Transisi & Scene", ["tegang", "hitung mundur", "menuju"]],
+  ["riser-02", "Riser Tegangan", "Transisi & Scene", ["tegang", "hitung mundur", "menuju", "flashback"]],
   ["riser-03", "Riser Cepat", "Transisi & Scene", ["akselerasi", "kebut", "melesat"]],
   ["riser-04", "Riser Gelombang", "Transisi & Scene", ["gelombang", "naik turun", "sweep"]],
   ["sapu-naik-sine-01", "Sweep Naik Sine 01", "Transisi & Scene", ["naik", "sweep", "muncul"]],
@@ -55,17 +58,21 @@ const EXTRA_CATALOG: Array<[string, string, string, string[]]> = [
   ["sapu-turun-sine-01", "Sweep Turun Sine 01", "Transisi & Scene", ["turun", "jatuh", "tutup"]],
   ["sapu-turun-triangle-02", "Sweep Turun Triangle 02", "Transisi & Scene", ["turun", "keluar", "hilang"]],
 
-  // Ledakan & Impact Berat
+  // Aksi, Slash, Ledakan & Impact
+  ["slash-01", "Slash Tebasan 01", "Ledakan & Impact", ["slash", "tebas", "serang", "tendang", "aksi"]],
+  ["slash-02", "Slash Kilat 02", "Ledakan & Impact", ["slash", "kilat", "cepat", "sabet"]],
+  ["kertas-01", "Kertas Bergeser 01", "Klik & Ketik", ["kertas", "note", "catatan", "lembar", "tugas"]],
+  ["notif-01", "Notif Chat AI 01", "Klik & Ketik", ["chat", "pesan", "ai", "balas", "notif"]],
   ["ledakan-01", "Ledakan Dalam", "Ledakan & Impact", ["ledakan", "boom", "meledak", "pecah"]],
   ["ledakan-02", "Ledakan Keras", "Ledakan & Impact", ["ledakan", "keras", "hantaman", "bom"]],
   ["ledakan-03", "Ledakan Sub Bass", "Ledakan & Impact", ["bass", "ledakan", "getar", "dalam"]],
   ["ledakan-04", "Ledakan Pecah", "Ledakan & Impact", ["pecah", "hancur", "ledakan"]],
   ["ledakan-05", "Ledakan Gema", "Ledakan & Impact", ["gema", "ledakan", "ruang"]],
   ["ledakan-06", "Ledakan Cepat", "Ledakan & Impact", ["cepat", "ledakan", "dentum"]],
-  ["impact-01", "Impact Ringan", "Ledakan & Impact", ["hantam", "jatuh", "mendarat"]],
+  ["impact-01", "Impact Ringan", "Ledakan & Impact", ["hantam", "jatuh", "mendarat", "kuda"]],
   ["impact-02", "Impact Tegas", "Ledakan & Impact", ["tegas", "stop", "berhenti"]],
   ["impact-03", "Impact Metalik", "Ledakan & Impact", ["besi", "logam", "hantam"]],
-  ["impact-04", "Impact Bass", "Ledakan & Impact", ["bass", "drop", "hantam"]],
+  ["impact-04", "Impact Bass", "Ledakan & Impact", ["bass", "drop", "hantam", "shake"]],
   ["impact-05", "Impact Dalam", "Ledakan & Impact", ["dalam", "tumbuk", "hentak"]],
   ["impact-06", "Impact Tajam", "Ledakan & Impact", ["tajam", "potong", "hentak"]],
 
@@ -76,7 +83,7 @@ const EXTRA_CATALOG: Array<[string, string, string, string[]]> = [
   ["klik-04", "Klik Ganda", "Klik & Ketik", ["double click", "ganda", "klik"]],
   ["klik-05", "Klik Mekanik", "Klik & Ketik", ["switch", "saklar", "mekanik", "highlight"]],
   ["klik-06", "Klik Presisi", "Klik & Ketik", ["fokus", "sorot", "klik"]],
-  ["ketik-01", "Ketik Keyboard 01", "Klik & Ketik", ["ketik", "typing", "kode", "teks"]],
+  ["ketik-01", "Ketik Keyboard 01", "Klik & Ketik", ["ketik", "typing", "kode", "teks", "laptop"]],
   ["ketik-02", "Ketik Keyboard 02", "Klik & Ketik", ["ketik", "menulis", "baris"]],
   ["ketik-03", "Ketik Keyboard 03", "Klik & Ketik", ["ketik", "cepat", "kode"]],
   ["ketik-04", "Ketik Keyboard 04", "Klik & Ketik", ["ketik", "terminal", "perintah"]],
@@ -141,6 +148,7 @@ function buildFullCatalog(): SoundCatalogItem[] {
     { prefix: "whoosh", labelPrefix: "Whoosh", category: "Transisi & Scene", count: 12, keywords: ["scene", "ganti", "transisi", "geser", "slide"] },
     { prefix: "ledakan", labelPrefix: "Ledakan", category: "Ledakan & Impact", count: 10, keywords: ["ledakan", "boom", "meledak", "pecah", "hantam"] },
     { prefix: "impact", labelPrefix: "Impact", category: "Ledakan & Impact", count: 10, keywords: ["impact", "hantam", "jatuh", "hentak", "drop"] },
+    { prefix: "slash", labelPrefix: "Slash", category: "Ledakan & Impact", count: 6, keywords: ["slash", "tebas", "serang", "tendang"] },
     { prefix: "klik", labelPrefix: "Klik", category: "Klik & Ketik", count: 10, keywords: ["klik", "click", "pilih", "sorot", "fokus"] },
     { prefix: "ketik", labelPrefix: "Ketik", category: "Klik & Ketik", count: 10, keywords: ["ketik", "typing", "kode", "teks", "baris"] },
     { prefix: "pop", labelPrefix: "Pop", category: "Klik & Ketik", count: 10, keywords: ["pop", "muncul", "kartu", "badge"] },
@@ -194,6 +202,80 @@ export function playSyntheticEffect(
 
   const masterGain = audioCtx.createGain();
   masterGain.connect(audioCtx.destination);
+
+  if (effectName.startsWith("slash")) {
+    const dur = 0.19 * jitter;
+    const bufLen = Math.floor(audioCtx.sampleRate * dur);
+    const noiseBuf = audioCtx.createBuffer(1, bufLen, audioCtx.sampleRate);
+    const ch = noiseBuf.getChannelData(0);
+    for (let i = 0; i < bufLen; i++) {
+      const env = Math.sin((i / bufLen) * Math.PI);
+      ch[i] = (hashNum(i + suffixNum * 41) * 2 - 1) * env;
+    }
+    const src = audioCtx.createBufferSource();
+    src.buffer = noiseBuf;
+
+    const filter = audioCtx.createBiquadFilter();
+    filter.type = "bandpass";
+    filter.Q.value = 3.2;
+    filter.frequency.setValueAtTime(650 * jitter, startTime);
+    filter.frequency.exponentialRampToValueAtTime(2400 * jitter, startTime + dur * 0.6);
+    filter.frequency.exponentialRampToValueAtTime(420, startTime + dur);
+
+    const g = audioCtx.createGain();
+    g.gain.setValueAtTime(safeVol * 1.2, startTime);
+    g.gain.exponentialRampToValueAtTime(0.001, startTime + dur);
+
+    src.connect(filter);
+    filter.connect(g);
+    g.connect(masterGain);
+    src.start(startTime);
+    return;
+  }
+
+  if (effectName.startsWith("kertas")) {
+    const dur = 0.14 * jitter;
+    const bufLen = Math.floor(audioCtx.sampleRate * dur);
+    const noiseBuf = audioCtx.createBuffer(1, bufLen, audioCtx.sampleRate);
+    const ch = noiseBuf.getChannelData(0);
+    for (let i = 0; i < bufLen; i++) {
+      ch[i] = (hashNum(i + suffixNum * 17) * 2 - 1) * Math.pow(1 - i / bufLen, 1.4);
+    }
+    const src = audioCtx.createBufferSource();
+    src.buffer = noiseBuf;
+
+    const hp = audioCtx.createBiquadFilter();
+    hp.type = "highpass";
+    hp.frequency.value = 1800;
+
+    const g = audioCtx.createGain();
+    g.gain.setValueAtTime(safeVol * 0.7, startTime);
+    g.gain.exponentialRampToValueAtTime(0.001, startTime + dur);
+
+    src.connect(hp);
+    hp.connect(g);
+    g.connect(masterGain);
+    src.start(startTime);
+    return;
+  }
+
+  if (effectName.startsWith("notif")) {
+    const notes = [659.25, 880];
+    notes.forEach((freq, idx) => {
+      const t0 = startTime + idx * 0.075;
+      const osc = audioCtx.createOscillator();
+      const g = audioCtx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(freq * jitter, t0);
+      g.gain.setValueAtTime(safeVol * 0.75, t0);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.18);
+      osc.connect(g);
+      g.connect(masterGain);
+      osc.start(t0);
+      osc.stop(t0 + 0.2);
+    });
+    return;
+  }
 
   if (effectName.startsWith("ledakan")) {
     const dur = 0.58 * jitter;
@@ -476,8 +558,11 @@ export function generateAutoSoundEvents(
     effect: string;
     volume: number;
   }> = [
+    { pattern: /\b(slash|tebas|serang|tendang|aksi)\b/i, effect: "slash-01", volume: 0.88 },
+    { pattern: /\b(kertas|note|catatan|lembar|tugas)\b/i, effect: "kertas-01", volume: 0.65 },
+    { pattern: /\b(chat|pesan|ai|balas|notif)\b/i, effect: "notif-01", volume: 0.72 },
     { pattern: /\b(ledakan|explode|explosion|boom|meledak|pecah|hancur|blast|shake|getar)\b/i, effect: "ledakan-02", volume: 0.95 },
-    { pattern: /\b(scene|ganti_scene|ganti scene|nextScene|changeScene|transisi|transition|wipe|slide)\b/i, effect: "whoosh-03", volume: 0.8 },
+    { pattern: /\b(scene|ganti_scene|ganti scene|nextScene|changeScene|transisi|transition|wipe|slide|cam)\b/i, effect: "whoosh-03", volume: 0.8 },
     { pattern: /\b(riser|naik|buildUp|zoomIn|perbesar|masuk)\b/i, effect: "riser-01", volume: 0.72 },
     { pattern: /\b(laser|beam|scan|sinar|tembak)\b/i, effect: "laser-01", volume: 0.72 },
     { pattern: /\b(glitch|error|gagal|bug|korup|acak)\b/i, effect: "glitch-01", volume: 0.75 },
@@ -485,7 +570,7 @@ export function generateAutoSoundEvents(
     { pattern: /\b(impact|drop|hantam|jatuh|mendarat|stop|henti)\b/i, effect: "impact-04", volume: 0.85 },
     { pattern: /\b(ketik|typing|typewriter|chars|slice|huruf|baris)\b/i, effect: "ketik-01", volume: 0.55 },
     { pattern: /\b(klik|click|select|sorot|highlight|focus|tombol|button)\b/i, effect: "klik-05", volume: 0.65 },
-    { pattern: /\b(pop|badge|muncul|card|kartu|toast|notif)\b/i, effect: "pop-01", volume: 0.65 },
+    { pattern: /\b(pop|badge|muncul|card|kartu|toast)\b/i, effect: "pop-01", volume: 0.65 },
   ];
 
   if (durationSec > 1.2) {
@@ -527,7 +612,7 @@ export function generateAutoSoundEvents(
     }
   }
 
-  return deduped.slice(0, 24);
+  return deduped.slice(0, 28);
 }
 
 export function mergeSoundEvents(
