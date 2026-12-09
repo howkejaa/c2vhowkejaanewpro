@@ -99,6 +99,7 @@ export default function StudioApp() {
   const [renderWarning, setRenderWarning] = useState<string | null>(null);
   const [renderedVideoUrl, setRenderedVideoUrl] = useState<string | null>(null);
   const [renderedMimeType, setRenderedMimeType] = useState<string>("video/webm");
+  const [renderedSizeMb, setRenderedSizeMb] = useState<number>(0);
 
   // Saved compositions
   const [savedDrafts, setSavedDrafts] = useState<SavedDraft[]>([]);
@@ -266,7 +267,6 @@ export default function StudioApp() {
     }
   }, [code, ratio]);
 
-  // Effective duration follows uploaded voice duration (configurable previewDuration when silent)
   const effectiveDuration = voiceDuration > 0 ? voiceDuration : previewDuration;
   const autoSoundEvents = useMemo(
     () => generateAutoSoundEvents(code, effectiveDuration, parsed.captions),
@@ -300,7 +300,6 @@ export default function StudioApp() {
     };
   }, [engineMode, dimensions.width, dimensions.height]);
 
-  // Draw single frame to preview canvas
   const drawPreview = useCallback(
     (timeSec: number, hideGuides = false) => {
       const canvas = canvasRef.current;
@@ -349,7 +348,6 @@ export default function StudioApp() {
     }
   }, [currentTime, drawPreview, isRendering]);
 
-  // Handle voice file upload
   const handleVoiceUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -375,7 +373,6 @@ export default function StudioApp() {
     };
   };
 
-  // Preview playback loop synced with voice
   useEffect(() => {
     if (!isPlaying || isRendering) {
       if (animFrameRef.current) cancelAnimationFrame(animFrameRef.current);
@@ -449,7 +446,6 @@ export default function StudioApp() {
     effectiveDuration,
   ]);
 
-  // Monitor tab visibility during client-side render
   useEffect(() => {
     if (!isRendering) return;
 
@@ -465,7 +461,7 @@ export default function StudioApp() {
     return () => document.removeEventListener("visibilitychange", handleVisibility);
   }, [isRendering]);
 
-  // Client-side render engine synced to uploaded voice
+  // Client-side render engine synced to uploaded voice (fixed duration & flush for gallery/WA)
   const handleStartClientRender = async () => {
     if (!voiceFile || !voiceUrl || voiceDuration <= 0) {
       setActiveTab("voice");
@@ -511,11 +507,22 @@ export default function StudioApp() {
       if (!rCtx) throw new Error("Canvas context gagal dibuat.");
 
       const mixCtx = new AudioContext();
+      if (mixCtx.state === "suspended") {
+        await mixCtx.resume();
+      }
+
       const voiceArrayBuf = await voiceFile.arrayBuffer();
       const decodedVoice = await mixCtx.decodeAudioData(voiceArrayBuf);
+      const targetDuration = Math.max(
+        0.5,
+        Number.isFinite(decodedVoice.duration) && decodedVoice.duration > 0
+          ? decodedVoice.duration
+          : voiceDuration
+      );
+
       const effectsBuffer = await renderTimelineEffectsBuffer(
         activeTimelineEvents,
-        voiceDuration,
+        targetDuration,
         effectVolume
       );
 
@@ -536,6 +543,11 @@ export default function StudioApp() {
       }
 
       const canvasStream = renderCanvas.captureStream(fps);
+      const videoTrack = canvasStream.getVideoTracks()[0];
+      if (videoTrack && "requestFrame" in videoTrack) {
+        // Ensure initial frame is present before starting recorder
+      }
+
       const combinedStream = new MediaStream([
         ...canvasStream.getVideoTracks(),
         ...dest.stream.getAudioTracks(),
@@ -543,6 +555,7 @@ export default function StudioApp() {
 
       const preferredTypes = [
         "video/mp4;codecs=avc1,mp4a.40.2",
+        "video/mp4",
         "video/webm;codecs=vp9,opus",
         "video/webm;codecs=vp8,opus",
         "video/webm",
@@ -553,7 +566,7 @@ export default function StudioApp() {
 
       const recorder = new MediaRecorder(combinedStream, {
         mimeType: chosenMime,
-        videoBitsPerSecond: resolution === 1080 ? 10_000_000 : 5_500_000,
+        videoBitsPerSecond: resolution === 1080 ? 8_000_000 : 4_500_000,
       });
 
       const chunks: BlobPart[] = [];
@@ -567,26 +580,48 @@ export default function StudioApp() {
         };
       });
 
-      recorder.start(250);
-      const startTime = mixCtx.currentTime + 0.05;
-      voiceSource.start(startTime);
-      if (fxSource) fxSource.start(startTime);
+      // Draw t = 0 frame first so first frame timestamp is valid
+      renderFrameToCanvas({
+        ctx: rCtx,
+        fn: compiled.fn,
+        fn3d: compiled3d.fn,
+        threeStage: threeStageRef.current,
+        mode: engineMode,
+        t: 0,
+        W: dimensions.width,
+        H: dimensions.height,
+        D: targetDuration,
+        P: runtimeProps,
+        captions: parsed.captions,
+        ratio,
+        showSafeZone: false,
+        runtimeError: null,
+      });
 
-      const frameIntervalMs = 1000 / fps;
-      let elapsed = 0;
+      recorder.start(300);
+      const audioStart = mixCtx.currentTime + 0.08;
+      voiceSource.start(audioStart);
+      if (fxSource) fxSource.start(audioStart);
 
-      while (elapsed < voiceDuration && !abortRenderRef.current) {
-        const loopStart = performance.now();
+      const renderStartPerf = performance.now();
+      const frameStepMs = 1000 / fps;
+
+      while (!abortRenderRef.current) {
+        const elapsedSec = (performance.now() - renderStartPerf) / 1000;
+        if (elapsedSec >= targetDuration) {
+          break;
+        }
+
         renderFrameToCanvas({
           ctx: rCtx,
           fn: compiled.fn,
           fn3d: compiled3d.fn,
           threeStage: threeStageRef.current,
           mode: engineMode,
-          t: elapsed,
+          t: Math.min(targetDuration, elapsedSec),
           W: dimensions.width,
           H: dimensions.height,
-          D: voiceDuration,
+          D: targetDuration,
           P: runtimeProps,
           captions: parsed.captions,
           ratio,
@@ -594,13 +629,33 @@ export default function StudioApp() {
           runtimeError: null,
         });
 
-        setRenderProgress(Math.min(99, Math.round((elapsed / voiceDuration) * 100)));
-        elapsed += 1 / fps;
+        setRenderProgress(Math.min(99, Math.round((elapsedSec / targetDuration) * 100)));
 
-        const spent = performance.now() - loopStart;
-        const wait = Math.max(4, frameIntervalMs - spent);
-        await new Promise((r) => setTimeout(r, wait));
+        const afterDrawMs = performance.now() - renderStartPerf;
+        const nextFrameTargetMs = (Math.floor(afterDrawMs / frameStepMs) + 1) * frameStepMs;
+        const waitMs = Math.max(8, Math.min(120, nextFrameTargetMs - afterDrawMs));
+        await new Promise((r) => setTimeout(r, waitMs));
       }
+
+      // Draw final frame at exact targetDuration & allow tail flush
+      renderFrameToCanvas({
+        ctx: rCtx,
+        fn: compiled.fn,
+        fn3d: compiled3d.fn,
+        threeStage: threeStageRef.current,
+        mode: engineMode,
+        t: targetDuration,
+        W: dimensions.width,
+        H: dimensions.height,
+        D: targetDuration,
+        P: runtimeProps,
+        captions: parsed.captions,
+        ratio,
+        showSafeZone: false,
+        runtimeError: null,
+      });
+
+      await new Promise((r) => setTimeout(r, 350));
 
       try {
         voiceSource.stop();
@@ -610,18 +665,27 @@ export default function StudioApp() {
       }
 
       if (recorder.state !== "inactive") {
+        try {
+          recorder.requestData();
+        } catch {
+          // Ignore requestData unsupported
+        }
+        await new Promise((r) => setTimeout(r, 150));
         recorder.stop();
       }
 
       const blob = await recordingDone;
-      await mixCtx.close();
+      await mixCtx.close().catch(() => {});
 
       if (!abortRenderRef.current) {
         const outUrl = URL.createObjectURL(blob);
         setRenderedVideoUrl(outUrl);
+        setRenderedSizeMb(Number((blob.size / (1024 * 1024)).toFixed(2)));
         setRenderProgress(100);
         setActiveTab("saved");
-        setStatusNotice("Render selesai. Video siap diputar dan diunduh.");
+        setStatusNotice(
+          `Render selesai (${targetDuration.toFixed(1)}s). Video siap diputar dan diunduh.`
+        );
       } else {
         setStatusNotice("Proses render dibatalkan.");
       }
@@ -887,7 +951,7 @@ export default function StudioApp() {
                     Editor JavaScript Canvas
                   </h1>
                   <p className="text-xs text-[#9CA3AF]">
-                    Variabel tersedia: ctx, t, W, H, D, P, U (drawPhoto, spring, stagger)
+                    Helper 2D: U.cam, U.char, U.chatCard, U.noteSheet, U.slashFx, U.drawPhoto
                   </p>
                 </div>
 
@@ -952,7 +1016,6 @@ export default function StudioApp() {
                 className="w-full rounded-xl border border-white/[0.08] bg-[#0F1115] p-4 font-mono text-xs leading-relaxed text-[#F3F4F6] focus:border-[#3B82F6] focus:outline-none"
               />
 
-              {/* Auto-generated Props Panel */}
               {parsed.propsSchema.length > 0 && (
                 <div className="rounded-xl border border-white/[0.08] bg-[#1E2025] p-4">
                   <h2 className="mb-3 text-xs font-medium text-[#D1D5DB]">
@@ -1156,7 +1219,7 @@ export default function StudioApp() {
                       Efek Suara Otomatis dari Kode & Scene
                     </h2>
                     <p className="mt-0.5 text-[11px] text-[#9CA3AF]">
-                      Mendeteksi kata kunci seperti ledakan, ganti scene, klik, ketik, atau sukses
+                      Mendeteksi kata kunci seperti slash, chat, kertas, ledakan, ganti scene, atau klik
                     </p>
                   </div>
                   <label className="flex shrink-0 cursor-pointer items-center gap-2 text-xs text-[#F3F4F6]">
@@ -1433,10 +1496,15 @@ export default function StudioApp() {
 
               {renderedVideoUrl && (
                 <div className="space-y-3 rounded-xl border border-white/[0.08] bg-[#1E2025] p-4">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-medium text-[#F3F4F6]">
-                      Hasil Render Terbaru
-                    </span>
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <span className="text-xs font-medium text-[#F3F4F6]">
+                        Hasil Render Terbaru
+                      </span>
+                      <p className="font-mono text-[11px] text-[#9CA3AF]">
+                        {renderedSizeMb} MB · {fileExtension.toUpperCase()}
+                      </p>
+                    </div>
                     <a
                       href={renderedVideoUrl}
                       download={`c2v-kejaa-${Date.now()}.${fileExtension}`}
