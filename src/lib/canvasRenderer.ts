@@ -36,6 +36,49 @@ export interface PhotoDrawOptions {
   placeholderLabel?: string;
 }
 
+export type Action2DPose =
+  | "idle"
+  | "walk"
+  | "run"
+  | "talk"
+  | "point"
+  | "surrender"
+  | "type"
+  | "stanceLow"
+  | "kick"
+  | "slash"
+  | "wave";
+
+export type CharacterExpression = "neutral" | "shock" | "serious" | "happy" | "fierce";
+export type HeadgearStyle = "none" | "cap" | "hijab" | "headband" | "tigerMask";
+
+export interface Character2DOptions {
+  x?: number;
+  y?: number;
+  scale?: number;
+  flipX?: boolean;
+  action?: Action2DPose;
+  t?: number;
+  skinColor?: string;
+  hairColor?: string;
+  shirtColor?: string;
+  pantsColor?: string;
+  accentColor?: string;
+  outlineColor?: string;
+  expression?: CharacterExpression;
+  headgear?: HeadgearStyle;
+  label?: string;
+}
+
+export interface Camera2DOptions {
+  x?: number;
+  y?: number;
+  zoom?: number;
+  shake?: number;
+  t?: number;
+  rotation?: number;
+}
+
 export interface Studio2DHelpers {
   clamp: (v: number, min?: number, max?: number) => number;
   lerp: (a: number, b: number, u: number) => number;
@@ -59,6 +102,50 @@ export interface Studio2DHelpers {
     w: number,
     h: number,
     opts?: number | PhotoDrawOptions
+  ) => void;
+  cam: (
+    ctx: CanvasRenderingContext2D,
+    W: number,
+    H: number,
+    opts: Camera2DOptions,
+    drawScene: () => void
+  ) => void;
+  char: (ctx: CanvasRenderingContext2D, opts: Character2DOptions) => void;
+  chatCard: (
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    opts: {
+      title?: string;
+      userMsg?: string;
+      aiMsg?: string;
+      accent?: string;
+      progress?: number;
+    }
+  ) => void;
+  noteSheet: (
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    opts: {
+      title?: string;
+      lines?: string[];
+      accent?: string;
+      tilt?: number;
+    }
+  ) => void;
+  slashFx: (
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    len: number,
+    angle?: number,
+    color?: string,
+    alpha?: number
   ) => void;
   iso: (bx: number, by: number, ix: number, iy: number, iz?: number, bw?: number, bh?: number) => {
     x: number;
@@ -162,6 +249,377 @@ export const STUDIO_2D_HELPERS: Studio2DHelpers = {
       ctx.fillText(placeholderLabel, x + w / 2, y + h / 2);
     }
 
+    ctx.restore();
+  },
+  cam: (ctx, W, H, opts, drawScene) => {
+    const focusX = opts.x ?? W * 0.5;
+    const focusY = opts.y ?? H * 0.5;
+    const zoom = Math.max(0.4, opts.zoom ?? 1);
+    const shake = opts.shake ?? 0;
+    const curT = opts.t ?? 0;
+    const rot = opts.rotation ?? 0;
+
+    const sx = shake > 0 ? Math.sin(curT * 47) * shake * 12 : 0;
+    const sy = shake > 0 ? Math.cos(curT * 59) * shake * 12 : 0;
+
+    ctx.save();
+    ctx.translate(W * 0.5 + sx, H * 0.5 + sy);
+    if (rot !== 0) ctx.rotate(rot);
+    ctx.scale(zoom, zoom);
+    ctx.translate(-focusX, -focusY);
+    drawScene();
+    ctx.restore();
+  },
+  char: (ctx, opts) => {
+    const x = opts.x ?? 0;
+    const y = opts.y ?? 0;
+    const scale = opts.scale ?? 1;
+    const flipX = opts.flipX ? -1 : 1;
+    const action = opts.action ?? "idle";
+    const curT = opts.t ?? 0;
+    const skin = opts.skinColor ?? "#F5CBA7";
+    const hair = opts.hairColor ?? "#1E293B";
+    const shirt = opts.shirtColor ?? "#3B82F6";
+    const pants = opts.pantsColor ?? "#1E293B";
+    const accent = opts.accentColor ?? "#FACC15";
+    const outline = opts.outlineColor ?? "#0F172A";
+    const expr = opts.expression ?? "neutral";
+    const headgear = opts.headgear ?? "none";
+
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(scale * flipX, scale);
+    ctx.lineJoin = "round";
+    ctx.lineCap = "round";
+
+    let bobY = Math.sin(curT * 3) * 3;
+    let bodyLean = 0;
+    let leftLegAng = 0;
+    let rightLegAng = 0;
+    let leftArmAng = 0.15;
+    let rightArmAng = -0.15;
+    let kickExt = 0;
+    let slashSwing = 0;
+
+    if (action === "walk" || action === "run") {
+      const spd = action === "run" ? 14 : 8.5;
+      const amp = action === "run" ? 0.72 : 0.45;
+      bobY = -Math.abs(Math.sin(curT * spd)) * (action === "run" ? 12 : 7);
+      bodyLean = action === "run" ? 0.18 : 0.08;
+      leftLegAng = Math.sin(curT * spd) * amp;
+      rightLegAng = -Math.sin(curT * spd) * amp;
+      leftArmAng = -Math.sin(curT * spd) * amp * 0.85;
+      rightArmAng = Math.sin(curT * spd) * amp * 0.85;
+    } else if (action === "stanceLow") {
+      bobY = 18 + Math.sin(curT * 5) * 3;
+      bodyLean = 0.14;
+      leftLegAng = 0.45;
+      rightLegAng = -0.45;
+      leftArmAng = -0.95;
+      rightArmAng = -1.25;
+    } else if (action === "kick") {
+      bobY = 6;
+      bodyLean = -0.22;
+      leftLegAng = 0.25;
+      rightLegAng = -1.15;
+      kickExt = 1;
+      leftArmAng = -0.7;
+      rightArmAng = 0.6;
+    } else if (action === "slash") {
+      bobY = 5;
+      bodyLean = 0.24;
+      leftLegAng = 0.35;
+      rightLegAng = -0.35;
+      rightArmAng = -1.65 + Math.sin(curT * 18) * 0.45;
+      slashSwing = 1;
+    } else if (action === "surrender") {
+      bobY = Math.sin(curT * 7) * 4;
+      leftArmAng = -2.55;
+      rightArmAng = -2.55;
+    } else if (action === "talk") {
+      bobY = Math.sin(curT * 5) * 4;
+      rightArmAng = -0.75 + Math.sin(curT * 7) * 0.35;
+    } else if (action === "point") {
+      rightArmAng = -1.45;
+    } else if (action === "type") {
+      bobY = 4;
+      leftArmAng = -0.85 + Math.sin(curT * 16) * 0.12;
+      rightArmAng = -0.85 + Math.cos(curT * 16) * 0.12;
+    } else if (action === "wave") {
+      rightArmAng = -2.35 + Math.sin(curT * 10) * 0.35;
+    }
+
+    // Shadow
+    ctx.fillStyle = "rgba(0, 0, 0, 0.35)";
+    ctx.beginPath();
+    ctx.ellipse(0, 2, 34, 8, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.translate(0, bobY);
+
+    // Legs
+    const drawLimb = (
+      lx: number,
+      ly: number,
+      ang: number,
+      len: number,
+      thick: number,
+      col: string,
+      isKick = false
+    ) => {
+      ctx.save();
+      ctx.translate(lx, ly);
+      ctx.rotate(ang);
+      ctx.fillStyle = col;
+      ctx.strokeStyle = outline;
+      ctx.lineWidth = 3.5;
+      const actualLen = isKick ? len * 1.35 : len;
+      ctx.beginPath();
+      ctx.roundRect(-thick / 2, 0, thick, actualLen, thick / 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    };
+
+    drawLimb(-11, -46, leftLegAng, 44, 14, pants, false);
+    drawLimb(11, -46, rightLegAng, 44, 14, pants, kickExt > 0);
+
+    // Torso
+    ctx.save();
+    ctx.translate(0, -48);
+    ctx.rotate(bodyLean);
+
+    ctx.fillStyle = shirt;
+    ctx.strokeStyle = outline;
+    ctx.lineWidth = 3.5;
+    ctx.beginPath();
+    ctx.roundRect(-20, -46, 40, 48, 12);
+    ctx.fill();
+    ctx.stroke();
+
+    // Accent trim
+    ctx.fillStyle = accent;
+    ctx.fillRect(-16, -42, 32, 6);
+
+    // Arms
+    drawLimb(-23, -38, leftArmAng, 36, 12, shirt, false);
+    drawLimb(23, -38, rightArmAng, 36, 12, shirt, false);
+
+    // Slash arc if action is slash
+    if (slashSwing > 0) {
+      ctx.save();
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.arc(28, -28, 42, -1.3, 0.75);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Head
+    ctx.save();
+    ctx.translate(0, -68);
+
+    if (headgear === "hijab") {
+      ctx.fillStyle = shirt;
+      ctx.strokeStyle = outline;
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.roundRect(-24, -24, 48, 56, 20);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    ctx.fillStyle = skin;
+    ctx.strokeStyle = outline;
+    ctx.lineWidth = 3.5;
+    ctx.beginPath();
+    ctx.roundRect(-20, -20, 40, 38, 15);
+    ctx.fill();
+    ctx.stroke();
+
+    // Hair / Headgear
+    if (headgear === "cap") {
+      ctx.fillStyle = accent;
+      ctx.beginPath();
+      ctx.roundRect(-22, -24, 44, 14, 7);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillRect(6, -13, 24, 5);
+    } else if (headgear === "headband") {
+      ctx.fillStyle = accent;
+      ctx.fillRect(-20, -14, 40, 7);
+    } else if (headgear === "tigerMask") {
+      ctx.fillStyle = accent;
+      ctx.strokeStyle = outline;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.roundRect(-24, -24, 48, 32, 12);
+      ctx.fill();
+      ctx.stroke();
+      // Tiger ears
+      ctx.beginPath();
+      ctx.moveTo(-20, -22);
+      ctx.lineTo(-14, -36);
+      ctx.lineTo(-4, -23);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(20, -22);
+      ctx.lineTo(14, -36);
+      ctx.lineTo(4, -23);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    } else if (headgear !== "hijab") {
+      ctx.fillStyle = hair;
+      ctx.beginPath();
+      ctx.roundRect(-21, -24, 42, 15, [14, 14, 4, 4]);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // Eyes & expression
+    ctx.fillStyle = outline;
+    if (expr === "shock") {
+      ctx.beginPath();
+      ctx.arc(-8, -1, 4.5, 0, Math.PI * 2);
+      ctx.arc(8, -1, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(0, 10, 5, 0, Math.PI * 2);
+      ctx.stroke();
+    } else if (expr === "fierce") {
+      ctx.beginPath();
+      ctx.arc(-8, 0, 3.2, 0, Math.PI * 2);
+      ctx.arc(8, 0, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(-14, -7);
+      ctx.lineTo(-3, -3);
+      ctx.moveTo(14, -7);
+      ctx.lineTo(3, -3);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(-7, 10);
+      ctx.lineTo(7, 8);
+      ctx.stroke();
+    } else {
+      ctx.beginPath();
+      ctx.arc(-8, 0, 3.2, 0, Math.PI * 2);
+      ctx.arc(8, 0, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      if (expr === "happy") {
+        ctx.arc(0, 7, 6, 0.1 * Math.PI, 0.9 * Math.PI);
+      } else {
+        ctx.moveTo(-5, 9);
+        ctx.lineTo(5, 9);
+      }
+      ctx.stroke();
+    }
+
+    ctx.restore(); // head
+    ctx.restore(); // torso
+    ctx.restore(); // root
+  },
+  chatCard: (ctx, x, y, w, h, opts) => {
+    const accent = opts.accent ?? "#3B82F6";
+    const prog = Math.max(0, Math.min(1, opts.progress ?? 1));
+    ctx.save();
+    ctx.fillStyle = "#171A21";
+    ctx.strokeStyle = "rgba(255,255,255,0.14)";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, h, 16);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = accent;
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, 34, [16, 16, 0, 0]);
+    ctx.fill();
+
+    ctx.fillStyle = "#FFFFFF";
+    ctx.font = "600 13px sans-serif";
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.fillText(opts.title ?? "Asisten AI", x + 14, y + 17);
+
+    if (opts.userMsg) {
+      ctx.fillStyle = "#2563EB";
+      ctx.beginPath();
+      ctx.roundRect(x + w * 0.25, y + 48, w * 0.68, 34, 10);
+      ctx.fill();
+      ctx.fillStyle = "#F9FAFB";
+      ctx.font = "500 12px sans-serif";
+      ctx.fillText(opts.userMsg.slice(0, 44), x + w * 0.28, y + 65);
+    }
+
+    if (opts.aiMsg && prog > 0.15) {
+      const full = opts.aiMsg;
+      const shown = full.slice(0, Math.max(1, Math.floor(full.length * prog)));
+      ctx.fillStyle = "#242933";
+      ctx.beginPath();
+      ctx.roundRect(x + 14, y + 94, w * 0.78, Math.max(44, h - 112), 10);
+      ctx.fill();
+      ctx.fillStyle = "#E5E7EB";
+      ctx.font = "500 12px sans-serif";
+      ctx.fillText(shown.slice(0, 48), x + 24, y + 114);
+      if (shown.length > 48) {
+        ctx.fillText(shown.slice(48, 96), x + 24, y + 134);
+      }
+    }
+    ctx.restore();
+  },
+  noteSheet: (ctx, x, y, w, h, opts) => {
+    const tilt = opts.tilt ?? 0;
+    const accent = opts.accent ?? "#3B82F6";
+    ctx.save();
+    ctx.translate(x + w / 2, y + h / 2);
+    ctx.rotate(tilt);
+    ctx.fillStyle = "#F8FAFC";
+    ctx.strokeStyle = "#CBD5E1";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(-w / 2, -h / 2, w, h, 10);
+    ctx.fill();
+    ctx.stroke();
+
+    // Ruled lines
+    ctx.strokeStyle = "rgba(59, 130, 246, 0.22)";
+    ctx.lineWidth = 1;
+    for (let ly = -h / 2 + 44; ly < h / 2 - 14; ly += 22) {
+      ctx.beginPath();
+      ctx.moveTo(-w / 2 + 14, ly);
+      ctx.lineTo(w / 2 - 14, ly);
+      ctx.stroke();
+    }
+
+    ctx.fillStyle = accent;
+    ctx.font = "700 14px sans-serif";
+    ctx.textAlign = "left";
+    ctx.fillText(opts.title ?? "Catatan", -w / 2 + 16, -h / 2 + 24);
+
+    ctx.fillStyle = "#0F172A";
+    ctx.font = "500 12px sans-serif";
+    (opts.lines ?? []).forEach((line, idx) => {
+      ctx.fillText(line, -w / 2 + 16, -h / 2 + 58 + idx * 22);
+    });
+    ctx.restore();
+  },
+  slashFx: (ctx, x, y, len, angle = -0.45, color = "#FACC15", alpha = 0.9) => {
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+    ctx.translate(x, y);
+    ctx.rotate(angle);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.moveTo(-len / 2, 0);
+    ctx.quadraticCurveTo(0, -len * 0.14, len / 2, 0);
+    ctx.stroke();
     ctx.restore();
   },
   iso: (bx, by, ix, iy, iz = 0, bw = 280, bh = 150) => ({
@@ -1062,7 +1520,7 @@ export const EXTRA_MODE_PRESETS: CompositionTemplate[] = [
     id: "clay-motion-viral",
     name: "Clay Motion Viral (30s)",
     category: "Clay",
-    description: "Gaya karakter 3D & motion bertekstur dengan transisi alur 30 detik yang pas untuk konten pendek.",
+    description: "Gaya karakter dan motion bertekstur dengan transisi alur 30 detik yang pas untuk konten pendek.",
     mode: "2d",
     code: `/* captions
 [
