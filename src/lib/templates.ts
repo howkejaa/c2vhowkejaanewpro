@@ -2,6 +2,175 @@ import { CompositionTemplate } from "./types";
 
 export const COMPOSITION_TEMPLATES: CompositionTemplate[] = [
   {
+    id: "story-camera-character-2d",
+    name: "Storytelling Camera & Character 2D",
+    category: "Story & Cam",
+    mode: "2d",
+    description: "Gerak kamera pan/zoom halus, karakter 2D berekspresi, chat AI, dan kertas catatan.",
+    code: `/* props [
+  {"key":"heroName","label":"Nama Karakter","type":"text","value":"Rina"},
+  {"key":"shirtColor","label":"Warna Baju","type":"color","value":"#3B82F6"},
+  {"key":"accent","label":"Warna Aksen","type":"color","value":"#60A5FA"},
+  {"key":"fotoReferensi","label":"Foto / Poster Opsional","type":"image","value":""}
+] */
+/* config {"mode":"2d","rasio":"9:16","resolusi":1080,"fps":30,"volVoice":1,"volEfek":0.85} */
+/* timeline [
+  {"t":0.2,"n":"whoosh-03","v":0.8},
+  {"t":3.2,"n":"notif-01","v":0.75},
+  {"t":6.5,"n":"kertas-01","v":0.75}
+] */
+/* captions [
+  {"start":0.2,"end":3.2,"text":"Kamera 2D bergeser halus mengikuti cerita karakter di kelas."},
+  {"start":3.3,"end":6.5,"text":"Jendela chat AI dan catatan kertas muncul otomatis sesuai momen."},
+  {"start":6.6,"end":12.0,"text":"Atur warna karakter dan fokus kamera langsung dari kode."}
+] */
+
+const shirt = String(P.shirtColor || "#3B82F6");
+const accent = String(P.accent || "#60A5FA");
+const nowT = Math.max(0, t);
+
+const panP = U.easeInOutCubic(U.clamp(nowT / 6.0));
+const camX = U.lerp(W * 0.44, W * 0.56, panP);
+const camY = U.lerp(H * 0.48, H * 0.42, panP);
+const camZoom = 1 + Math.sin(U.clamp(nowT / 8) * Math.PI) * 0.14;
+
+U.cam(ctx, W, H, { x: camX, y: camY, zoom: camZoom, t: nowT }, () => {
+  // Wall & floor
+  ctx.fillStyle = "#161B24";
+  ctx.fillRect(-W * 0.25, -H * 0.25, W * 1.5, H * 0.85);
+  ctx.fillStyle = "#1E2532";
+  ctx.fillRect(-W * 0.25, H * 0.56, W * 1.5, H * 0.65);
+
+  // Chalkboard
+  ctx.fillStyle = "#13221C";
+  ctx.strokeStyle = "#334155";
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.roundRect(W * 0.12, H * 0.14, W * 0.62, H * 0.21, 10);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = "#E2E8F0";
+  ctx.font = \`700 \${Math.max(16, Math.round(W * 0.032))}px sans-serif\`;
+  ctx.fillText("CATATAN KELAS & AI", W * 0.16, H * 0.21);
+  ctx.fillStyle = accent;
+  ctx.font = \`500 \${Math.max(13, Math.round(W * 0.024))}px monospace\`;
+  ctx.fillText("U.cam + U.char + chatCard", W * 0.16, H * 0.27);
+
+  // Character
+  const isChatPhase = nowT >= 3.0 && nowT < 6.5;
+  const isNotePhase = nowT >= 6.5;
+  U.char(ctx, {
+    x: isNotePhase ? W * 0.28 : W * 0.36,
+    y: H * 0.58,
+    scale: Math.max(1.1, Math.min(W, H) / 520),
+    action: isChatPhase ? "talk" : isNotePhase ? "point" : "idle",
+    expression: isChatPhase ? "shock" : "happy",
+    headgear: "hijab",
+    shirtColor: shirt,
+    accentColor: accent,
+    t: nowT,
+  });
+
+  if (isChatPhase) {
+    const pChat = U.easeOutCubic((nowT - 3.0) / 1.4);
+    U.chatCard(ctx, W * 0.44, H * 0.34, W * 0.38, H * 0.24, {
+      title: "Asisten AI",
+      userMsg: "Bantu rangkum materi hari ini",
+      aiMsg: "Sudah dirangkum rapi poin utamanya.",
+      accent,
+      progress: pChat,
+    });
+  }
+
+  if (isNotePhase) {
+    U.noteSheet(ctx, W * 0.43, H * 0.35, W * 0.38, H * 0.25, {
+      title: "Ringkasan",
+      lines: ["1. Fokus di poin inti", "2. Visual tetap bersih", "3. Sinkron suara"],
+      accent,
+      tilt: -0.04,
+    });
+  }
+});`,
+  },
+  {
+    id: "action-silat-camera-2d",
+    name: "Action & Silat Camera 2D",
+    category: "Aksi & Rig",
+    mode: "2d",
+    description: "Gerak kuda-kuda rendah, tendangan/slash, efek tebasan, dan kamera shake dinamis.",
+    code: `/* props [
+  {"key":"fighterColor","label":"Warna Kostum","type":"color","value":"#2563EB"},
+  {"key":"slashColor","label":"Warna Efek Tebasan","type":"color","value":"#FACC15"},
+  {"key":"useTigerMask","label":"Topeng Harimau","type":"checkbox","value":true}
+] */
+/* config {"mode":"2d","rasio":"9:16","resolusi":1080,"fps":30,"volVoice":1,"volEfek":0.9} */
+/* timeline [
+  {"t":0.2,"n":"whoosh-03","v":0.85},
+  {"t":1.5,"n":"slash-01","v":0.95},
+  {"t":2.8,"n":"impact-04","v":0.9}
+] */
+/* captions [
+  {"start":0.2,"end":1.5,"text":"Kuda-kuda rendah dan fokus kamera mendekat ke karakter."},
+  {"start":1.6,"end":3.2,"text":"Serangan tebasan dan tendangan dipadukan efek getar kamera."},
+  {"start":3.3,"end":10.0,"text":"Cocok untuk konten aksi, budaya, dan cerita dramatis 2D."}
+] */
+
+const suit = String(P.fighterColor || "#2563EB");
+const slashCol = String(P.slashColor || "#FACC15");
+const mask = Boolean(P.useTigerMask);
+const nowT = Math.max(0, t);
+
+const isStrike = nowT >= 1.45 && nowT <= 2.95;
+const shakeAmt = isStrike ? Math.sin(nowT * 28) * 0.45 : 0;
+const zoomAmt = isStrike ? 1.18 : 1.04;
+
+U.cam(
+  ctx,
+  W,
+  H,
+  { x: W * 0.45, y: H * 0.5, zoom: zoomAmt, shake: shakeAmt, t: nowT },
+  () => {
+    ctx.fillStyle = "#121826";
+    ctx.fillRect(-W * 0.2, -H * 0.2, W * 1.4, H * 0.8);
+
+    // Traditional roof accent
+    ctx.fillStyle = "#1E293B";
+    ctx.beginPath();
+    ctx.moveTo(W * 0.08, H * 0.24);
+    ctx.quadraticCurveTo(W * 0.45, H * 0.12, W * 0.82, H * 0.24);
+    ctx.lineTo(W * 0.76, H * 0.28);
+    ctx.quadraticCurveTo(W * 0.45, H * 0.18, W * 0.14, H * 0.28);
+    ctx.closePath();
+    ctx.fill();
+
+    // Ground
+    ctx.fillStyle = "#1D2636";
+    ctx.fillRect(-W * 0.2, H * 0.58, W * 1.4, H * 0.6);
+
+    const charX = isStrike ? W * 0.48 : W * 0.36;
+    const pose = nowT < 1.45 ? "stanceLow" : nowT < 2.25 ? "slash" : "kick";
+
+    U.char(ctx, {
+      x: charX,
+      y: H * 0.59,
+      scale: Math.max(1.25, Math.min(W, H) / 460),
+      action: pose,
+      expression: "fierce",
+      headgear: mask ? "tigerMask" : "headband",
+      shirtColor: suit,
+      pantsColor: "#0F172A",
+      accentColor: slashCol,
+      t: nowT,
+    });
+
+    if (isStrike) {
+      U.slashFx(ctx, charX + W * 0.14, H * 0.46, W * 0.34, -0.4, slashCol, 0.92);
+    }
+  }
+);`,
+  },
+  {
     id: "photo-collage-story",
     name: "Photo Collage & Story (Image Prop)",
     category: "Foto & Kolase",
@@ -67,7 +236,6 @@ ctx.fillStyle = accent;
 ctx.fillRect(padX, titleY + Math.round(W * 0.072), Math.round(W * 0.2), 4);
 ctx.globalAlpha = 1;
 
-// Slot Foto Utama
 const mainP = U.spring(nowT - 0.3, 11, 5.2);
 const mainW = W - padX * 2;
 const mainH = Math.round(H * 0.36);
@@ -85,7 +253,6 @@ U.drawPhoto(ctx, P.fotoUtama, -mainW / 2, -mainH / 2, mainW, mainH, {
 });
 ctx.restore();
 
-// 2 Slot Foto Bawah (Stagger)
 const [pLeft, pRight] = U.stagger(nowT, 0.75, 2, 0.28, 0.6);
 const subGap = 14;
 const subW = (W - padX * 2 - subGap) / 2;
